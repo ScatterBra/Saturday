@@ -92,6 +92,8 @@ namespace SaturdayGame.Chess.View
         const float CardLiftDistance = 2.5f;
         /// <summary>飘起 / 落下用多少秒。</summary>
         const float CardLiftDuration = 0.18f;
+        /// <summary>飘起来的卡片比原来的位置再往上抬多少（占屏幕高度的比例），少盖住下面那张。</summary>
+        const float CardLiftRaise = 0.08f;
         Camera deskCamera;
         bool cardsFlying;
         RectTransform liftedCard;
@@ -929,19 +931,20 @@ namespace SaturdayGame.Chess.View
             if (mouse != null && !cardsFlying && !QuitDialogBlocking)
             {
                 var point = mouse.position.ReadValue();
-                if (liftedCard != null && RectTransformUtility.RectangleContainsScreenPoint(liftedCard, point, deskCamera))
-                    hovered = liftedCard;
-                else
-                    foreach (var card in cards)
+                // 先按桌上的位置（slot）找：鼠标在哪张卡原来的位置上就是哪张。
+                // 飘起来的大卡会盖住下面几张的位置，所以 slot 优先，不然从第一张往下滑会被大卡挡住、直接跳到第三张
+                foreach (var card in cards)
+                {
+                    if (card == null) continue;
+                    if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)card.transform, point, deskCamera))
                     {
-                        if (card == null) continue;
-                        // 按桌上那个位置（slot）判断，纸片飘走了也不影响
-                        if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)card.transform, point, deskCamera))
-                        {
-                            hovered = (RectTransform)card.transform.Find("Paper");
-                            break;
-                        }
+                        hovered = (RectTransform)card.transform.Find("Paper");
+                        break;
                     }
+                }
+                // 不在任何一张卡的原位上、但还在飘起来的大卡上：保持这张飘着（鼠标在大卡上看字时不会落下去）
+                if (hovered == null && liftedCard != null && RectTransformUtility.RectangleContainsScreenPoint(liftedCard, point, deskCamera))
+                    hovered = liftedCard;
             }
             liftedCard = hovered;
             foreach (var card in cards)
@@ -979,6 +982,7 @@ namespace SaturdayGame.Chess.View
             float scale = cardHeight > 0f ? CardLiftScreenHeight * viewHeight / cardHeight : 1f;
             // 飘到哪：尽量留在卡片原来所在的位置上方，但整张都要在屏幕里
             var screen = cam.WorldToScreenPoint(homeCenter);
+            screen.y += CardLiftRaise * cam.pixelHeight;
             float halfH = CardLiftScreenHeight * cam.pixelHeight * 0.5f;
             float halfW = halfH * (slot.rect.width / Mathf.Max(1f, slot.rect.height));
             float margin = cam.pixelHeight * 0.03f;
