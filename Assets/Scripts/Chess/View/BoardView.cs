@@ -58,6 +58,9 @@ namespace SaturdayGame.Chess.View
         /// <summary>山现在升到第几级（画面上每格高度 = min(实际高度, 这个值)）；平时是无穷大。</summary>
         float terrainRise = float.PositiveInfinity;
         readonly Texture2D[] raisedSideTextures;
+        readonly Texture2D[] raisedTopTextures;
+        /// <summary>草地顶面的材质（每张 raisedTopTextures 一个）；没有草地图时为空数组，顶面用纯色。</summary>
+        Material[] blockGrassMaterials = new Material[0];
         readonly Texture2D raisedSkullTexture;
         readonly float raisedSkullChance;
         Mesh blockMesh;
@@ -175,6 +178,7 @@ namespace SaturdayGame.Chess.View
                 iceLanceDepth = desk.iceLanceDepth;
                 iceBurstScale = desk.iceBurstScale;
                 raisedSideTextures = desk.raisedSideTextures;
+                raisedTopTextures = desk.raisedTopTextures;
                 raisedSkullTexture = desk.raisedSkullTexture;
                 raisedSkullChance = desk.raisedSkullChance;
                 castleModelSource = desk.castleModel;
@@ -724,7 +728,10 @@ namespace SaturdayGame.Chess.View
                     bool skull = blockSkullMaterial != null && Random.value < raisedSkullChance;
                     // 子网格：0 = 顶面和底面，1–4 = 远、右、近、左四个侧面
                     var materials = new Material[5];
-                    materials[0] = blockTopMaterial;
+                    // 最上面那块的顶面随机贴一张草地（方块本身随机转了 90° 的倍数，草的方向也跟着变）；下面几块的顶面看不见
+                    materials[0] = layer == 0 && blockGrassMaterials.Length > 0
+                        ? blockGrassMaterials[Random.Range(0, blockGrassMaterials.Length)]
+                        : blockTopMaterial;
                     for (int side = 0; side < 4; side++) materials[side + 1] = blockSideMaterials[side % blockSideMaterials.Length];
                     if (skull) materials[1 + Random.Range(0, 4)] = blockSkullMaterial;
                     renderer.sharedMaterials = materials;
@@ -806,6 +813,11 @@ namespace SaturdayGame.Chess.View
             blockSideMaterials = new Material[raisedSideTextures.Length];
             for (int k = 0; k < raisedSideTextures.Length; k++) blockSideMaterials[k] = TexturedMaterial(baseMaterial, raisedSideTextures[k]);
             blockSkullMaterial = raisedSkullTexture != null ? TexturedMaterial(baseMaterial, raisedSkullTexture) : null;
+            var grass = new List<Material>();
+            if (raisedTopTextures != null)
+                foreach (var texture in raisedTopTextures)
+                    if (texture != null) grass.Add(TexturedMaterial(baseMaterial, texture));
+            blockGrassMaterials = grass.ToArray();
         }
 
         static Material TexturedMaterial(Material baseMaterial, Texture texture)
@@ -1379,9 +1391,11 @@ namespace SaturdayGame.Chess.View
                 // 贴图方块只给顶面上色，侧面保持贴图原色
                 if (terrainTops[i] != null)
                 {
+                    // 顶面贴了草地、又有色块盖在上面显示高亮时，草保持原色（不然会被染成地块的底色）
+                    var top = blockGrassMaterials.Length > 0 && overlays != null ? Color.white : colors[i];
                     topBlock.Clear();
-                    topBlock.SetColor("_BaseColor", colors[i]);
-                    topBlock.SetColor("_Color", colors[i]);
+                    topBlock.SetColor("_BaseColor", top);
+                    topBlock.SetColor("_Color", top);
                     terrainTops[i].SetPropertyBlock(topBlock, 0);
                 }
                 if (overlays != null)

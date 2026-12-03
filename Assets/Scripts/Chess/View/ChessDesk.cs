@@ -60,6 +60,8 @@ namespace SaturdayGame.Chess.View
         [Tooltip("水柱的起点离消防栓多远（沿喷水方向，世界单位）；0 = 从消防栓正中间喷出")]
         public float hydrantSprayOffset = 0.3f;
 
+        [Tooltip("第三阶段升起的地块的顶面：每格随机挑一张（例如 Grass_1、Grass_2、Grass_3），256 × 256 无缝。留空就是原来的纯色顶面")]
+        public Texture2D[] raisedTopTextures = new Texture2D[0];
         [Tooltip("第三阶段升起的地块：普通方块四个侧面轮流贴这几张（例如 Grid_1、Grid_1.5）。每张图对应 1 × 1 的侧面，顶边是草。留空就是原来的纯色方块")]
         public Texture2D[] raisedSideTextures = new Texture2D[0];
         [Tooltip("骷髅方块的一个侧面贴这张（例如 Grid_2），其他三面和普通方块一样")]
