@@ -241,18 +241,19 @@ namespace SaturdayGame.Chess.View
             statusText.color = Color.white;
 
             // 下方字幕
-            var caption = Panel(root, "Caption", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(980, 96), new Color(0.08f, 0.06f, 0.06f, 0.88f));
+            // 宽 1200：左下角的技能栏（x 16~346）露在外面，不会被盖住
+            var caption = Panel(root, "Caption", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(1200, 150), new Color(0.03f, 0.02f, 0.02f, 0.96f));
             captionRoot = caption.gameObject;
-            captionSpeaker = Label(caption, "Speaker", "", 22, FontStyle.Bold, TextAnchor.UpperLeft, new Vector2(24, -10), new Vector2(-48, 30));
+            captionSpeaker = Label(caption, "Speaker", "", 28, FontStyle.Bold, TextAnchor.UpperLeft, new Vector2(30, -14), new Vector2(-60, 36));
             captionSpeaker.color = new Color(1f, 0.8f, 0.45f);
-            captionText = Label(caption, "Line", "", 26, FontStyle.Normal, TextAnchor.UpperLeft, new Vector2(24, -40), new Vector2(-48, 50));
+            captionText = Label(caption, "Line", "", 34, FontStyle.Normal, TextAnchor.UpperLeft, new Vector2(30, -54), new Vector2(-60, 84));
             captionText.color = Color.white;
             // 右下角的小提示：对白要点一下才继续
-            var hint = Label(caption, "Continue", "click to continue >", 16, FontStyle.Normal, TextAnchor.LowerRight, new Vector2(-14, 8), new Vector2(-28, 22));
+            var hint = Label(caption, "Continue", "click to continue >", 20, FontStyle.Normal, TextAnchor.LowerRight, new Vector2(-14, 8), new Vector2(-28, 22));
             var hintRect = hint.rectTransform;
             hintRect.anchorMin = hintRect.anchorMax = hintRect.pivot = new Vector2(1, 0);
-            hintRect.anchoredPosition = new Vector2(-16, 8);
-            hintRect.sizeDelta = new Vector2(260, 22);
+            hintRect.anchoredPosition = new Vector2(-20, 10);
+            hintRect.sizeDelta = new Vector2(320, 26);
             hint.color = new Color(1f, 1f, 1f, 0.6f);
             captionRoot.SetActive(false);
 
@@ -277,7 +278,7 @@ namespace SaturdayGame.Chess.View
             tutorialRoot.SetActive(false);
 
             // 跳过按钮（城堡选藏身棋子时用）
-            skipButton = Button(root, "Skip", "Skip", new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(220, 56), () => SkipClicked?.Invoke()).gameObject;
+            skipButton = Button(root, "Skip", "Skip", new Vector2(0.5f, 0), new Vector2(0, 184), new Vector2(220, 56), () => SkipClicked?.Invoke()).gameObject;
             skipButton.SetActive(false);
 
             // 结束面板
