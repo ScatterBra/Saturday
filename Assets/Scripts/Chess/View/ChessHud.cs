@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace SaturdayGame.Chess.View
@@ -82,6 +83,19 @@ namespace SaturdayGame.Chess.View
         GameObject quitDialogRoot;
         RectTransform cardsRoot;
         readonly List<GameObject> cards = new List<GameObject>();
+
+        // ---------- 规则卡悬停放大 ----------
+        // 鼠标停在桌上的纸片上：纸片飘起来、正对镜头、变大；移开就落回桌面
+        /// <summary>飘起来的卡片占屏幕高度的比例。</summary>
+        const float CardLiftScreenHeight = 0.42f;
+        /// <summary>飘起来的卡片离镜头多远（世界单位）。只影响和别的东西谁挡谁，大小由上面的比例决定。</summary>
+        const float CardLiftDistance = 2.5f;
+        /// <summary>飘起 / 落下用多少秒。</summary>
+        const float CardLiftDuration = 0.18f;
+        Camera deskCamera;
+        bool cardsFlying;
+        RectTransform liftedCard;
+        readonly Dictionary<RectTransform, float> cardLift = new Dictionary<RectTransform, float>();
         readonly List<RuleBase> ruleBook = new List<RuleBase>();
         RectTransform lostRoot;
         GridLayoutGroup lostGrid;
@@ -137,6 +151,7 @@ namespace SaturdayGame.Chess.View
             hud.desk = desk;
             hud.font = bodyFont;
             hud.titleFont = titleFont;
+            hud.deskCamera = deskCamera;
             hud.Build(parent, deskCamera);
             return hud;
         }
@@ -357,6 +372,7 @@ namespace SaturdayGame.Chess.View
         {
             foreach (var card in cards) ViewUtil.Destroy(card);
             cards.Clear();
+            cardsFlying = false;
         }
 
         /// <summary>规则生效了：一直生效的规则（有 RuleBookText）写进规则书，一次性的技能不写。</summary>
@@ -469,6 +485,7 @@ namespace SaturdayGame.Chess.View
         void Update()
         {
             UpdateTutorialPop();
+            UpdateCardHover();
             if (!thunderGlow || thunderButton == null || !skillBar.activeSelf) return;
             float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
             thunderButton.image.color = Color.Lerp(new Color(0.85f, 0.5f, 0.12f, 0.95f), new Color(0.95f, 0.68f, 0.2f, 1f), k);
@@ -820,6 +837,10 @@ namespace SaturdayGame.Chess.View
             slot.GetComponent<LayoutElement>().preferredHeight = 230;
             var go = new GameObject("Paper", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(slot.transform, false);
+            // 自带一个子 Canvas：飘起来时排到最上层，不被别的卡压住（GraphicRaycaster 让它照样能点）
+            var paperCanvas = go.AddComponent<Canvas>();
+            paperCanvas.overrideSorting = true;
+            go.AddComponent<GraphicRaycaster>();
             var paperRect = (RectTransform)go.transform;
             paperRect.anchorMin = Vector2.zero;
             paperRect.anchorMax = Vector2.one;
@@ -861,6 +882,7 @@ namespace SaturdayGame.Chess.View
         public IEnumerator FlyInCards(float duration, Action onEach)
         {
             var papers = new List<RectTransform>();
+            cardsFlying = true;
             foreach (var card in cards)
             {
                 var paper = (RectTransform)card.transform.Find("Paper");
@@ -886,6 +908,86 @@ namespace SaturdayGame.Chess.View
                 paper.anchoredPosition = Vector2.zero;
                 paper.localRotation = Quaternion.identity;
             }
+            cardsFlying = false;
+        }
+
+        /// <summary>
+        /// 每帧：找出鼠标停在哪张卡上（已经飘起来的那张优先，按它放大后的范围算，免得在两张之间来回跳），
+        /// 那张往上飘，别的往下落。
+        /// </summary>
+        void UpdateCardHover()
+        {
+            if (cards.Count == 0 || deskCamera == null)
+            {
+                liftedCard = null;
+                cardLift.Clear();
+                return;
+            }
+            var mouse = Mouse.current;
+            RectTransform hovered = null;
+            if (mouse != null && !cardsFlying && !QuitDialogBlocking)
+            {
+                var point = mouse.position.ReadValue();
+                if (liftedCard != null && RectTransformUtility.RectangleContainsScreenPoint(liftedCard, point, deskCamera))
+                    hovered = liftedCard;
+                else
+                    foreach (var card in cards)
+                    {
+                        if (card == null) continue;
+                        // 按桌上那个位置（slot）判断，纸片飘走了也不影响
+                        if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)card.transform, point, deskCamera))
+                        {
+                            hovered = (RectTransform)card.transform.Find("Paper");
+                            break;
+                        }
+                    }
+            }
+            liftedCard = hovered;
+            foreach (var card in cards)
+            {
+                if (card == null) continue;
+                var paper = (RectTransform)card.transform.Find("Paper");
+                if (paper == null) continue;
+                cardLift.TryGetValue(paper, out float lift);
+                float target = paper == hovered ? 1f : 0f;
+                if (lift == target && lift == 0f) continue; // 平放着没动，别碰它（飞入动画还在挪它）
+                lift = Mathf.MoveTowards(lift, target, Time.unscaledDeltaTime / CardLiftDuration);
+                cardLift[paper] = lift;
+                ApplyCardLift((RectTransform)card.transform, paper, lift);
+            }
+        }
+
+        /// <summary>lift = 0 平放在桌上的原位，1 = 飘到镜头前、正对镜头、放大到屏幕高度的 CardLiftScreenHeight。</summary>
+        void ApplyCardLift(RectTransform slot, RectTransform paper, float lift)
+        {
+            var canvas = paper.GetComponent<Canvas>();
+            if (lift <= 0f)
+            {
+                paper.anchoredPosition = Vector2.zero;
+                paper.localRotation = Quaternion.identity;
+                paper.localScale = Vector3.one;
+                if (canvas != null) canvas.sortingOrder = 0;
+                return;
+            }
+            if (canvas != null) canvas.sortingOrder = 10;
+            var cam = deskCamera;
+            Vector3 homeCenter = slot.TransformPoint(slot.rect.center);
+            // 放大多少：飘起来后卡片高度占屏幕 CardLiftScreenHeight
+            float viewHeight = 2f * CardLiftDistance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float cardHeight = slot.rect.height * slot.lossyScale.y;
+            float scale = cardHeight > 0f ? CardLiftScreenHeight * viewHeight / cardHeight : 1f;
+            // 飘到哪：尽量留在卡片原来所在的位置上方，但整张都要在屏幕里
+            var screen = cam.WorldToScreenPoint(homeCenter);
+            float halfH = CardLiftScreenHeight * cam.pixelHeight * 0.5f;
+            float halfW = halfH * (slot.rect.width / Mathf.Max(1f, slot.rect.height));
+            float margin = cam.pixelHeight * 0.03f;
+            screen.x = Mathf.Clamp(screen.x, halfW + margin, cam.pixelWidth - halfW - margin);
+            screen.y = Mathf.Clamp(screen.y, halfH + margin, cam.pixelHeight - halfH - margin);
+            var targetPosition = cam.ScreenToWorldPoint(new Vector3(screen.x, screen.y, CardLiftDistance));
+            float k = Mathf.SmoothStep(0f, 1f, lift);
+            paper.position = Vector3.Lerp(homeCenter, targetPosition, k);
+            paper.rotation = Quaternion.Slerp(slot.rotation, cam.transform.rotation, k);
+            paper.localScale = Vector3.one * Mathf.Lerp(1f, scale, k);
         }
 
         static Color KindColor(RuleKind kind)
