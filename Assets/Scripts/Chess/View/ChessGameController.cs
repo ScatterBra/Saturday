@@ -122,6 +122,8 @@ namespace SaturdayGame.Chess.View
         public float orbitSensitivity = 0.25f;
         [Tooltip("滚轮每一格拉近、拉远多少")]
         public float orbitZoomStep = 0.1f;
+        [Tooltip("视角教程每做到一步，绿色的 NICE! 停留多少秒再换下一步")]
+        public float tutorialStepPause = 1f;
         [Tooltip("要看规则卡、点阵亡区时，相机自动转回正面用多久")]
         public float returnToFrontDuration = 0.4f;
         [Tooltip("鼠标在有特殊外观或状态的棋子上停多久才弹出说明（秒）")]
@@ -148,6 +150,10 @@ namespace SaturdayGame.Chess.View
         bool orbitUnlocked;
         Vector2 rightPressPosition;
         bool rightDragging;
+        // 视角操作教程：教完一次就不再教（重开一局也不教）；三步各自做到没有
+        bool cameraTutorialDone;
+        float tutorialDragDistance;
+        bool tutorialZoomed, tutorialReset;
         float lastRightClickTime = -10f;
         const float DragThreshold = 6f;
         bool busy;
@@ -242,6 +248,40 @@ namespace SaturdayGame.Chess.View
             cameraTurning = false;
             orbitUnlocked = true;
             PlayStage1Music();
+            yield return CameraTutorial();
+        }
+
+        /// <summary>
+        /// 第一次斜过镜头后教玩家三件事，每一步做到了才换下一步：右键拖动转视角、滚轮缩放、双击右键归位。
+        /// 提示放在屏幕正中间（不是下方的对白框）。教的时候棋局停着，但视角可以随便转。
+        /// </summary>
+        IEnumerator CameraTutorial()
+        {
+            if (cameraTutorialDone || autoContinueDialogue) yield break;
+            hud.HideCaption();
+
+            PlaySound(s => s.tutorialShow);
+            hud.ShowTutorial("1 / 3", "Hold the right mouse button and drag to look around.");
+            tutorialDragDistance = 0f;
+            while (tutorialDragDistance < 120f) yield return null;
+            yield return TutorialStepDone();
+
+            PlaySound(s => s.tutorialShow);
+            hud.ShowTutorial("2 / 3", "Scroll the mouse wheel to zoom in and out.");
+            tutorialZoomed = false;
+            while (!tutorialZoomed) yield return null;
+            yield return TutorialStepDone();
+
+            PlaySound(s => s.tutorialShow);
+            hud.ShowTutorial("3 / 3", "Double-click the right mouse button to reset the view.");
+            tutorialReset = false;
+            while (!tutorialReset) yield return null;
+            // 等镜头转回正面再报“做到了”
+            while (cameraTurning) yield return null;
+            yield return TutorialStepDone();
+            hud.HideTutorial();
+            // 教完才算数：教到一半重开了一局，下一局还会再教
+            cameraTutorialDone = true;
         }
 
         // ---------- 背景音乐 ----------
@@ -497,6 +537,7 @@ namespace SaturdayGame.Chess.View
                 {
                     var delta = mouse.delta.ReadValue();
                     cameraFit.Drag(delta.x * orbitSensitivity, -delta.y * orbitSensitivity);
+                    tutorialDragDistance += delta.magnitude;
                 }
             }
             if (mouse.rightButton.wasReleasedThisFrame)
@@ -505,14 +546,29 @@ namespace SaturdayGame.Chess.View
                 if (!rightDragging && canOrbit)
                 {
                     // 双击右键：转回正面
-                    if (Time.unscaledTime - lastRightClickTime < 0.35f) StartCoroutine(ReturnToFront());
+                    if (Time.unscaledTime - lastRightClickTime < 0.35f)
+                    {
+                        tutorialReset = true;
+                        StartCoroutine(ReturnToFront());
+                    }
                     lastRightClickTime = Time.unscaledTime;
                 }
                 // rightDragging 留到下一次按下再清，这一帧的 Update 还要靠它判断“不是单击”
             }
             float scroll = mouse.scroll.ReadValue().y;
             if (canOrbit && Mathf.Abs(scroll) > 0.01f)
+            {
                 cameraFit.Zoom(scroll > 0 ? 1f + orbitZoomStep : 1f / (1f + orbitZoomStep));
+                tutorialZoomed = true;
+            }
+        }
+
+        /// <summary>教程的一步做到了：框变绿、弹一下、播音效，停一会儿让玩家看到再换下一步。</summary>
+        IEnumerator TutorialStepDone()
+        {
+            hud.TutorialSucceeded();
+            PlaySound(s => s.tutorialStep);
+            yield return new WaitForSeconds(tutorialStepPause);
         }
 
         /// <summary>转回正面视角（要看规则卡、点阵亡区时用）。</summary>

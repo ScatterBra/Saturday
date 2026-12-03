@@ -59,6 +59,10 @@ namespace SaturdayGame.Chess.View
         public Sfx takeBook = new Sfx();
         [Tooltip("青蛙吃完一个、撑倒躺下时")]
         public Sfx frogFull = new Sfx();
+        [Tooltip("视角教程：每一步的提示出现时")]
+        public Sfx tutorialShow = new Sfx();
+        [Tooltip("视角教程：玩家照着做到一步（转视角 / 缩放 / 归位）时")]
+        public Sfx tutorialStep = new Sfx();
 
         [Header("Voices")]
         [Tooltip("蛋糕落下：朋友的王后 \"Hey! I want that cake!\"")]

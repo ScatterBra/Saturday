@@ -396,9 +396,9 @@ MonoBehaviour:
   thunderEffectScale: 0.5
   thunderBlastEffect: {fileID: 1329845292236604, guid: 9bba9cf244c53c5439505dfc96fdd11c, type: 3}
   thunderBlastScale: 0.5
-  skillReadyEffect: {fileID: 1775406099119076, guid: 379785de5e39005469c875710d3cc5a7, type: 3}
-  skillReadyEffectScale: 0.25
-  skillReadyEffectHeight: 0.5
+  skillReadyGlowColor: {r: 0.3, g: 0.65, b: 1, a: 1}
+  skillReadyGlowSize: 1
+  skillReadyGlowPeriod: 1.6
   beamEffect: {fileID: 1314945738539566, guid: 32c9fd11a72259d45aa26ae41c34c5aa, type: 3}
   beamEffectScale: 0.35
   beamEffectTravel: 0.6
@@ -1436,6 +1436,7 @@ MonoBehaviour:
   cameraTurnDuration: 1
   orbitSensitivity: 0.25
   orbitZoomStep: 0.1
+  tutorialStepPause: 1
   returnToFrontDuration: 0.4
   tooltipDelay: 0.2
   autoContinueDialogue: 0
@@ -1562,6 +1563,16 @@ MonoBehaviour:
   frogFull:
     clips:
     - {fileID: 8300000, guid: d2f4c2c1382af2d4e930aafbb4cc3446, type: 3}
+    volume: 1
+    pitchJitter: 0
+  tutorialShow:
+    clips:
+    - {fileID: 8300000, guid: 159927a131ea34c46b2c827b74739260, type: 3}
+    volume: 1
+    pitchJitter: 0
+  tutorialStep:
+    clips:
+    - {fileID: 8300000, guid: 380755fcc4db6c849b5f68d4e72bf5cf, type: 3}
     volume: 1
     pitchJitter: 0
   voiceCakeFriendQueen:

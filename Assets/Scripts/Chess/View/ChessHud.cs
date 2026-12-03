@@ -68,6 +68,13 @@ namespace SaturdayGame.Chess.View
         Text captionText;
         Text gameOverText;
         GameObject captionRoot;
+        GameObject tutorialRoot;
+        Text tutorialStep;
+        Text tutorialText;
+        Outline tutorialBorder;
+        float tutorialPopTime = -10f, tutorialPopSize;
+        static readonly Color TutorialGold = new Color(1f, 0.84f, 0.4f);
+        static readonly Color TutorialGreen = new Color(0.5f, 0.95f, 0.45f);
         GameObject skipButton;
         GameObject gameOverRoot;
         GameObject backButton;
@@ -234,6 +241,26 @@ namespace SaturdayGame.Chess.View
             hint.color = new Color(1f, 1f, 1f, 0.6f);
             captionRoot.SetActive(false);
 
+            // 屏幕正中间的操作教程（转视角 / 缩放 / 归位），不挡鼠标
+            // 深色几乎不透明的底 + 一圈亮边，字用粗体，压在什么画面上都看得清
+            var tutorial = Panel(root, "Tutorial", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000, 170), new Color(0.05f, 0.04f, 0.04f, 0.95f));
+            tutorial.GetComponent<Image>().raycastTarget = false;
+            tutorialBorder = tutorial.gameObject.AddComponent<Outline>();
+            tutorialBorder.effectDistance = new Vector2(3, -3);
+            tutorialBorder.effectColor = TutorialGold;
+            tutorialRoot = tutorial.gameObject;
+            tutorialStep = Label(tutorial, "Step", "", 24, FontStyle.Bold, TextAnchor.UpperCenter, new Vector2(0, -12), new Vector2(0, 32));
+            // 字放在小标题下面的那块区域里，太长就自动缩小字号，不会出框
+            tutorialText = Label(tutorial, "Text", "", 34, FontStyle.Bold, TextAnchor.MiddleCenter, Vector2.zero, Vector2.zero, stretch: true);
+            tutorialText.rectTransform.offsetMin = new Vector2(30, 14);
+            tutorialText.rectTransform.offsetMax = new Vector2(-30, -50);
+            tutorialText.resizeTextForBestFit = true;
+            tutorialText.resizeTextMinSize = 18;
+            tutorialText.resizeTextMaxSize = 34;
+            tutorialText.verticalOverflow = VerticalWrapMode.Truncate;
+            tutorialText.color = Color.white;
+            tutorialRoot.SetActive(false);
+
             // 跳过按钮（城堡选藏身棋子时用）
             skipButton = Button(root, "Skip", "Skip", new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(220, 56), () => SkipClicked?.Invoke()).gameObject;
             skipButton.SetActive(false);
@@ -289,6 +316,7 @@ namespace SaturdayGame.Chess.View
             RefreshRuleBook();
             HideOffers();
             HideCaption();
+            HideTutorial();
             ShowSkip(false);
             skillBar.SetActive(false);
             HidePieceSkill();
@@ -387,6 +415,44 @@ namespace SaturdayGame.Chess.View
 
         public void HideCaption() => captionRoot.SetActive(false);
 
+        /// <summary>屏幕中间的操作教程：step 是“1 / 3”这样的小标题，text 是要玩家做的事。</summary>
+        public void ShowTutorial(string step, string text)
+        {
+            tutorialRoot.SetActive(true);
+            tutorialStep.text = step;
+            tutorialStep.color = TutorialGold;
+            tutorialText.text = text;
+            tutorialText.color = Color.white;
+            tutorialBorder.effectColor = TutorialGold;
+            PopTutorial(0.06f);
+        }
+
+        /// <summary>玩家照着做到了：小标题变成绿色的 NICE!，整块变绿、弹一下。</summary>
+        public void TutorialSucceeded()
+        {
+            tutorialStep.text = "NICE!";
+            tutorialStep.color = TutorialGreen;
+            tutorialText.color = TutorialGreen;
+            tutorialBorder.effectColor = TutorialGreen;
+            PopTutorial(0.14f);
+        }
+
+        void PopTutorial(float size)
+        {
+            tutorialPopTime = Time.unscaledTime;
+            tutorialPopSize = size;
+        }
+
+        /// <summary>教程框弹一下：0.35 秒内先放大再缩回。</summary>
+        void UpdateTutorialPop()
+        {
+            if (tutorialRoot == null || !tutorialRoot.activeSelf) return;
+            float k = (Time.unscaledTime - tutorialPopTime) / 0.35f;
+            tutorialRoot.transform.localScale = Vector3.one * (k < 1f ? 1f + tutorialPopSize * Mathf.Sin(k * Mathf.PI) : 1f);
+        }
+
+        public void HideTutorial() => tutorialRoot.SetActive(false);
+
         public void ShowSkip(bool show) => skipButton.SetActive(show);
 
         /// <summary>Skip 按钮上的字。</summary>
@@ -402,6 +468,7 @@ namespace SaturdayGame.Chess.View
         /// <summary>雷暴充满、能放的时候按钮一闪一闪（颜色在两种橙色之间来回，微微放大）。</summary>
         void Update()
         {
+            UpdateTutorialPop();
             if (!thunderGlow || thunderButton == null || !skillBar.activeSelf) return;
             float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
             thunderButton.image.color = Color.Lerp(new Color(0.85f, 0.5f, 0.12f, 0.95f), new Color(0.95f, 0.68f, 0.2f, 1f), k);
