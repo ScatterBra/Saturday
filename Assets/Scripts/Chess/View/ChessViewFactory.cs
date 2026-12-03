@@ -103,6 +103,7 @@ namespace SaturdayGame.Chess.View
         {
             foreach (var renderer in go.GetComponentsInChildren<Renderer>())
             {
+                if (renderer.name == PieceView.OutlineName) continue; // 黑棋的描边保持自己的颜色
                 if (color == Color.white)
                 {
                     renderer.SetPropertyBlock(null);

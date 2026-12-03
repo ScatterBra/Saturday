@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace SaturdayGame.Chess.View
@@ -67,6 +68,8 @@ namespace SaturdayGame.Chess.View
             var resolved = art != null ? art.Resolve(piece, stage3) : default;
             UpdateModel(resolved, piece);
             bool useModel = model != null;
+            // 第三阶段敌方（朋友的黑棋）：模型外面套一圈浅色描边，压在暗色草地上也分得清；贴图棋子用剪影描边
+            UpdateOutline(stage3 && !white && useModel);
             // 第三阶段模型没有黑方版本时压暗；其他模型（例如树）保持原色
             var wet = piece.IsWet ? factory.WetTint : Color.white;
             // 被冰枪冻住：整枚棋子变冰蓝
@@ -100,6 +103,7 @@ namespace SaturdayGame.Chess.View
             if (skin != null && useSprite && sprite != null)
                 sprite.color = resolved.Tint * Color.Lerp(Color.white, SkinColor(skin), 0.6f);
             if (sprite != null && useSprite) sprite.color *= wet;
+            UpdateSpriteOutline(stage3 && !white && useSprite);
 
             // 冻住的棋子（树、冰枪、鸟屎……）剩几回合统一写在棋子前面的地上，平贴棋盘，不悬空。
             // 冰冻不用头顶的小方块，用插着的冰枪表示；吃撑躺倒的青蛙：不要小方块，也不写回合数，倒着就够了
@@ -139,6 +143,9 @@ namespace SaturdayGame.Chess.View
             var source = resolved.Model;
             if (source == modelSource) return;
             if (model != null) ViewUtil.Destroy(model);
+            // 描边是模型的子物体，跟着模型一起删了
+            outlines.Clear();
+            outlinedModel = null;
             modelSource = source;
             float yaw = resolved.Standee ? factory.CameraYaw + factory.Art.stage3ModelYaw : piece.Id * 137f;
             modelYaw = yaw;
@@ -149,6 +156,163 @@ namespace SaturdayGame.Chess.View
             model = source != null
                 ? factory.Model(source, Root.transform, factory.Art.modelHeight * resolved.ModelScale, factory.Art.modelWidth * resolved.ModelScale, yaw)
                 : null;
+        }
+
+        // ---------- 黑棋描边 ----------
+
+        /// <summary>描边物体的名字（染色、溶解按这个名字跳过它）。</summary>
+        public const string OutlineName = "Piece Outline";
+        /// <summary>描边颜色、粗细（世界单位），由 BoardView 从 ChessDesk 读进来。</summary>
+        public static Color OutlineColor = new Color(0.9f, 0.88f, 0.82f);
+        public static float OutlineWidth = 0.025f;
+        /// <summary>描边外壳的深度往后推多远（世界单位），要比棋子的厚度大。</summary>
+        const float OutlineDepthPush = 0.3f;
+        static Material outlineMaterial;
+        /// <summary>外壳网格按（原网格, 缩放, 粗细）缓存，同一种棋子只算一次。</summary>
+        static readonly Dictionary<(Mesh, Vector3Int), Mesh> hullCache = new Dictionary<(Mesh, Vector3Int), Mesh>();
+        readonly List<GameObject> outlines = new List<GameObject>();
+        GameObject outlinedModel;
+
+        /// <summary>
+        /// 描边：模型的每块网格复制一份，顶点沿法线往外推 OutlineWidth，只画背面（Saturday/Outline Hull），
+        /// 原模型挡住中间，露出来的一圈就是轮廓。同一位置的顶点法线先求平均，棱角处不会裂开。
+        /// </summary>
+        void UpdateOutline(bool want)
+        {
+            if (!want || model == null || OutlineWidth <= 0f)
+            {
+                foreach (var go in outlines) ViewUtil.Destroy(go);
+                outlines.Clear();
+                outlinedModel = null;
+                return;
+            }
+            if (outlinedModel == model) return;
+            outlinedModel = model;
+            if (outlineMaterial == null)
+            {
+                var shader = Shader.Find("Saturday/Outline Hull");
+                if (shader == null) return;
+                outlineMaterial = new Material(shader) { hideFlags = HideFlags.DontSave };
+            }
+            outlineMaterial.color = OutlineColor;
+            // 外壳的深度推到棋子后面：只在轮廓外面露出一圈，不会从正面的凹凸处戳出来变成白线
+            outlineMaterial.SetFloat("_DepthPush", OutlineDepthPush);
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                if (filter.sharedMesh == null || filter.name == OutlineName) continue;
+                // 网格要在导入设置里勾 Read/Write 才读得到顶点；没勾的模型就不描边（不报错）
+                if (!filter.sharedMesh.isReadable) continue;
+                var go = new GameObject(OutlineName);
+                go.transform.SetParent(filter.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = Hull(filter.sharedMesh, filter.transform.lossyScale, OutlineWidth);
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = outlineMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                outlines.Add(go);
+            }
+        }
+
+        static Material silhouetteMaterial;
+        /// <summary>贴图棋子的描边：8 份剪影，往八个方向各错开 OutlineWidth，摆在贴图后面。</summary>
+        SpriteRenderer[] spriteOutlines;
+        static readonly Vector2[] OutlineDirections =
+        {
+            new Vector2(1, 0), new Vector2(-1, 0), new Vector2(0, 1), new Vector2(0, -1),
+            new Vector2(0.7071f, 0.7071f), new Vector2(-0.7071f, 0.7071f), new Vector2(0.7071f, -0.7071f), new Vector2(-0.7071f, -0.7071f),
+        };
+
+        /// <summary>
+        /// 贴图（不是 3D 模型）显示的敌方棋子的描边：贴图后面摆 8 份纯色剪影（Saturday/Sprite Silhouette，只取贴图的透明度），
+        /// 往四周各错开一点，露出来的一圈就是轮廓。剪影是贴图的子物体，跟着贴图朝相机、平躺。
+        /// </summary>
+        void UpdateSpriteOutline(bool want)
+        {
+            if (sprite == null) return;
+            want &= OutlineWidth > 0f && sprite.sprite != null;
+            if (!want)
+            {
+                if (spriteOutlines != null)
+                    foreach (var r in spriteOutlines) r.gameObject.SetActive(false);
+                return;
+            }
+            if (silhouetteMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("SpriteSilhouette");
+                if (shader == null) return;
+                silhouetteMaterial = new Material(shader) { hideFlags = HideFlags.DontSave };
+            }
+            if (spriteOutlines == null)
+            {
+                spriteOutlines = new SpriteRenderer[OutlineDirections.Length];
+                for (int i = 0; i < spriteOutlines.Length; i++)
+                {
+                    var go = new GameObject(OutlineName);
+                    go.transform.SetParent(sprite.transform, false);
+                    var r = go.AddComponent<SpriteRenderer>();
+                    r.sharedMaterial = silhouetteMaterial;
+                    // 排在贴图前面画（order 小），贴图自己盖住中间
+                    r.sortingLayerID = sprite.sortingLayerID;
+                    r.sortingOrder = sprite.sortingOrder - 1;
+                    spriteOutlines[i] = r;
+                }
+            }
+            float scale = Mathf.Max(1e-4f, Mathf.Abs(sprite.transform.lossyScale.x));
+            for (int i = 0; i < spriteOutlines.Length; i++)
+            {
+                var r = spriteOutlines[i];
+                r.gameObject.SetActive(true);
+                r.sprite = sprite.sprite;
+                r.flipX = sprite.flipX;
+                r.color = OutlineColor;
+                var offset = OutlineDirections[i] * (OutlineWidth / scale);
+                // 往后挪一点点，和贴图不在同一个面上
+                r.transform.localPosition = new Vector3(offset.x, offset.y, 0.002f / scale);
+            }
+        }
+
+        /// <summary>外壳网格：顶点沿（同位置平均过的）法线往外推，推的距离按缩放换算，放大后各处粗细一样都是 width。</summary>
+        static Mesh Hull(Mesh source, Vector3 scale, float width)
+        {
+            var s = new Vector3(Mathf.Max(1e-4f, Mathf.Abs(scale.x)), Mathf.Max(1e-4f, Mathf.Abs(scale.y)), Mathf.Max(1e-4f, Mathf.Abs(scale.z)));
+            var key = (source, new Vector3Int(Mathf.RoundToInt(s.x * 1000f / width), Mathf.RoundToInt(s.y * 1000f / width), Mathf.RoundToInt(s.z * 1000f / width)));
+            if (hullCache.TryGetValue(key, out var cached) && cached != null) return cached;
+
+            var vertices = source.vertices;
+            var normals = source.normals;
+            if (normals == null || normals.Length != vertices.Length)
+            {
+                var copy = Object.Instantiate(source);
+                copy.RecalculateNormals();
+                normals = copy.normals;
+                Object.Destroy(copy);
+            }
+            // 同一位置的顶点（棱角处被拆开的）法线加起来求平均
+            var sums = new Dictionary<Vector3Int, Vector3>();
+            Vector3Int Key(Vector3 v) => new Vector3Int(Mathf.RoundToInt(v.x * 10000f), Mathf.RoundToInt(v.y * 10000f), Mathf.RoundToInt(v.z * 10000f));
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var k = Key(vertices[i]);
+                sums.TryGetValue(k, out var sum);
+                sums[k] = sum + normals[i];
+            }
+            var pushed = new Vector3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                var n = sums[Key(vertices[i])];
+                // 法线换到世界里的方向（缩放取逆），推 width，再换回模型自己的单位
+                var world = new Vector3(n.x / s.x, n.y / s.y, n.z / s.z).normalized * width;
+                pushed[i] = vertices[i] + new Vector3(world.x / s.x, world.y / s.y, world.z / s.z);
+            }
+            var triangles = new List<int>();
+            for (int m = 0; m < source.subMeshCount; m++) triangles.AddRange(source.GetTriangles(m));
+            var hull = new Mesh { name = source.name + " Outline", hideFlags = HideFlags.DontSave };
+            if (pushed.Length > 65535) hull.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            hull.vertices = pushed;
+            hull.SetTriangles(triangles, 0);
+            hull.RecalculateBounds();
+            hullCache[key] = hull;
+            return hull;
         }
 
         float modelYaw, modelFacesCameraYaw;

@@ -62,6 +62,12 @@ namespace SaturdayGame.Chess.View
 
         [Tooltip("第三阶段升起的地块的顶面：每格随机挑一张（例如 Grass_1、Grass_2、Grass_3），256 × 256 无缝。留空就是原来的纯色顶面")]
         public Texture2D[] raisedTopTextures = new Texture2D[0];
+        [Tooltip("草地顶面的亮度倍数：1 = 贴图原样，大一点草地更亮（黑棋在上面更显眼）")]
+        [Range(0.5f, 3f)] public float raisedTopBrightness = 1.4f;
+        [Tooltip("第三阶段朋友的黑棋（3D 模型）外面一圈描边的颜色，让黑棋在暗色草地上也看得清")]
+        public Color stage3BlackOutlineColor = new Color(0.9f, 0.88f, 0.82f);
+        [Tooltip("黑棋描边的粗细（世界单位）；0 = 不描边")]
+        [Range(0f, 0.1f)] public float stage3BlackOutlineWidth = 0.025f;
         [Tooltip("第三阶段升起的地块：普通方块四个侧面轮流贴这几张（例如 Grid_1、Grid_1.5）。每张图对应 1 × 1 的侧面，顶边是草。留空就是原来的纯色方块")]
         public Texture2D[] raisedSideTextures = new Texture2D[0];
         [Tooltip("骷髅方块的一个侧面贴这张（例如 Grid_2），其他三面和普通方块一样")]

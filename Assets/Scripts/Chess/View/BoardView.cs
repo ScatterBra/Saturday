@@ -59,6 +59,7 @@ namespace SaturdayGame.Chess.View
         float terrainRise = float.PositiveInfinity;
         readonly Texture2D[] raisedSideTextures;
         readonly Texture2D[] raisedTopTextures;
+        readonly float raisedTopBrightness = 1f;
         /// <summary>草地顶面的材质（每张 raisedTopTextures 一个）；没有草地图时为空数组，顶面用纯色。</summary>
         Material[] blockGrassMaterials = new Material[0];
         readonly Texture2D raisedSkullTexture;
@@ -179,6 +180,9 @@ namespace SaturdayGame.Chess.View
                 iceBurstScale = desk.iceBurstScale;
                 raisedSideTextures = desk.raisedSideTextures;
                 raisedTopTextures = desk.raisedTopTextures;
+                raisedTopBrightness = desk.raisedTopBrightness;
+                PieceView.OutlineColor = desk.stage3BlackOutlineColor;
+                PieceView.OutlineWidth = desk.stage3BlackOutlineWidth;
                 raisedSkullTexture = desk.raisedSkullTexture;
                 raisedSkullChance = desk.raisedSkullChance;
                 castleModelSource = desk.castleModel;
@@ -1392,7 +1396,8 @@ namespace SaturdayGame.Chess.View
                 if (terrainTops[i] != null)
                 {
                     // 顶面贴了草地、又有色块盖在上面显示高亮时，草保持原色（不然会被染成地块的底色）
-                    var top = blockGrassMaterials.Length > 0 && overlays != null ? Color.white : colors[i];
+                    var top = blockGrassMaterials.Length > 0 && overlays != null ? Color.white * raisedTopBrightness : colors[i];
+                    top.a = 1f;
                     topBlock.Clear();
                     topBlock.SetColor("_BaseColor", top);
                     topBlock.SetColor("_Color", top);
@@ -1756,7 +1761,8 @@ namespace SaturdayGame.Chess.View
             var noiseOffset = new Vector4(Random.value * 10f, Random.value * 10f, Random.value * 10f, 0f);
             foreach (var renderer in view.Root.GetComponentsInChildren<Renderer>())
             {
-                if (renderer.GetComponent<TextMesh>() != null)
+                // 小字和黑棋的描边直接收起来，不跟着溶解
+                if (renderer.GetComponent<TextMesh>() != null || renderer.name == PieceView.OutlineName)
                 {
                     renderer.enabled = false;
                     continue;
