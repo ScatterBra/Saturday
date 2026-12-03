@@ -155,6 +155,8 @@ namespace SaturdayGame.Chess.View
         float tutorialDragDistance;
         bool tutorialZoomed, tutorialReset;
         int tooltipsShown;
+        bool tutorialBookOpened;
+        bool ruleBookWasActive;
         bool tooltipCounted;
         float lastRightClickTime = -10f;
         const float DragThreshold = 6f;
@@ -205,7 +207,11 @@ namespace SaturdayGame.Chess.View
             hud.PlayAgainClicked += NewGame;
             hud.BackClicked += () => MinigameSession.Finish(game.Winner == game.PlayerSide ? "won" : game.Winner == null ? "draw" : "lost");
             if (desk != null) ruleBookFocus = RuleBookFocus.Attach(desk.ruleBook, boardCamera, desk.ruleBookOutline);
-            if (ruleBookFocus != null) ruleBookFocus.PickedUp += () => PlaySound(s => s.takeBook);
+            if (ruleBookFocus != null) ruleBookFocus.PickedUp += () =>
+            {
+                PlaySound(s => s.takeBook);
+                tutorialBookOpened = true;
+            };
             NewGame();
         }
 
@@ -254,34 +260,49 @@ namespace SaturdayGame.Chess.View
         }
 
         /// <summary>
-        /// 第一次斜过镜头后教玩家三件事，每一步做到了才换下一步：右键拖动转视角、滚轮缩放、双击右键归位。
+        /// 第一次斜过镜头后教玩家四件事，每一步做到了才换下一步：右键拖动转视角、滚轮缩放、双击右键归位、点规则书来看。
         /// 提示放在屏幕正中间（不是下方的对白框）。教的时候棋局停着，但视角可以随便转。
         /// </summary>
         IEnumerator CameraTutorial()
         {
             if (cameraTutorialDone || autoContinueDialogue) yield break;
             hud.HideCaption();
+            tutorialBookOpened = false;
 
             PlaySound(s => s.tutorialShow);
-            hud.ShowTutorial("1 / 3", "Hold the right mouse button and drag to look around.");
+            hud.ShowTutorial("1 / 4", "Hold the right mouse button and drag to look around.");
             tutorialDragDistance = 0f;
             while (tutorialDragDistance < 120f) yield return null;
             yield return TutorialStepDone();
 
             PlaySound(s => s.tutorialShow);
-            hud.ShowTutorial("2 / 3", "Scroll the mouse wheel to zoom in and out.");
+            hud.ShowTutorial("2 / 4", "Scroll the mouse wheel to zoom in and out.");
             tutorialZoomed = false;
             while (!tutorialZoomed) yield return null;
             yield return TutorialStepDone();
 
             PlaySound(s => s.tutorialShow);
-            hud.ShowTutorial("3 / 3", "Double-click the right mouse button to reset the view.");
+            hud.ShowTutorial("3 / 4", "Double-click the right mouse button to reset the view.");
             tutorialReset = false;
             while (!tutorialReset) yield return null;
             // 等镜头转回正面再报“做到了”
             while (cameraTurning) yield return null;
             yield return TutorialStepDone();
+
+            // 第 4 步：点右边的规则书拿起来看。棋局停着的时候本来不能拿，这一步特许
+            PlaySound(s => s.tutorialShow);
+            hud.ShowTutorial("4 / 4", "Click the rule book on the right to read it.");
+            tutorialBookOpened = false;
+            forcedRuleBook = true;
+            while (!tutorialBookOpened) yield return null;
+            // 拿起来了：马上变绿报“做到了”，本子举到面前时提示框就收起，不挡着字
+            hud.TutorialSucceeded();
+            PlaySound(s => s.tutorialStep);
+            yield return new WaitForSeconds(0.6f);
             hud.HideTutorial();
+            // 等玩家看完放回去（顶上状态栏会写怎么放回去）
+            while (ruleBookFocus != null && ruleBookFocus.Active) yield return null;
+            forcedRuleBook = false;
             // 教完才算数：教到一半重开了一局，下一局还会再教
             cameraTutorialDone = true;
         }
@@ -482,6 +503,13 @@ namespace SaturdayGame.Chess.View
             bool consumed = ruleBookFocus.Tick(boardCamera.ScreenPointToRay(mouse.position.ReadValue()),
                 mouse.leftButton.wasPressedThisFrame, keyboard != null && keyboard.escapeKey.wasPressedThisFrame, canInteract,
                 LostPieceHover.PointerOver);
+            // 规则书举着的时候，顶上状态栏告诉玩家怎么放回去；放回去后状态栏恢复
+            if (ruleBookFocus.Active != ruleBookWasActive)
+            {
+                ruleBookWasActive = ruleBookFocus.Active;
+                if (ruleBookWasActive) hud.SetStatus("Click outside the book or press Esc to put it back.");
+                else UpdateStatus();
+            }
             if (consumed)
             {
                 hud.HideTooltip();
