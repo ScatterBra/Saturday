@@ -263,7 +263,7 @@ namespace SaturdayGame.Chess
             ctx.Say(Speakers.Friend, "Bishops are boring. Let them be whatever they want.");
             ctx.Say(Speakers.You, "...Is that one a bird?");
             // 提示（字幕里不带说话人，停一会儿自己过去）：第一次有棋子换样子，告诉玩家鼠标停上去能看本事
-            ctx.Emit(GameEvent.Notice("Hover over pieces to see their capabilities."));
+            ctx.Emit(GameEvent.Notice("Hover over transformed pieces to see their capabilities."));
             yield break;
         }
     }

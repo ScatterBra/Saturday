@@ -154,6 +154,8 @@ namespace SaturdayGame.Chess.View
         bool cameraTutorialDone;
         float tutorialDragDistance;
         bool tutorialZoomed, tutorialReset;
+        int tooltipsShown;
+        bool tooltipCounted;
         float lastRightClickTime = -10f;
         const float DragThreshold = 6f;
         bool busy;
@@ -506,11 +508,18 @@ namespace SaturdayGame.Chess.View
             {
                 hoverPieceId = id;
                 hoverSince = Time.unscaledTime;
+                tooltipCounted = false;
             }
             var info = id >= 0 && Time.unscaledTime - hoverSince >= tooltipDelay
                 ? PieceTooltip.Describe(game.Board.GetPiece(id), game.PlayerSide, game.InStage3, game.Board)
                 : null;
-            if (info.HasValue) hud.ShowTooltip(info.Value, mouse.position.ReadValue());
+            if (info.HasValue)
+            {
+                hud.ShowTooltip(info.Value, mouse.position.ReadValue());
+                // 每弹出一次新的说明记一下数（悬停提示用来判断玩家照着做了）
+                if (!tooltipCounted) tooltipsShown++;
+                tooltipCounted = true;
+            }
             else hud.HideTooltip();
         }
 
@@ -561,6 +570,23 @@ namespace SaturdayGame.Chess.View
                 cameraFit.Zoom(scroll > 0 ? 1f + orbitZoomStep : 1f / (1f + orbitZoomStep));
                 tutorialZoomed = true;
             }
+        }
+
+        /// <summary>屏幕中间的提示框，等玩家把鼠标停到有说明的棋子上、说明弹出来，显示 NICE! 后收起。</summary>
+        IEnumerator HoverTip(string text)
+        {
+            if (autoContinueDialogue)
+            {
+                yield return new WaitForSeconds(dialogueDuration);
+                yield break;
+            }
+            hud.HideCaption();
+            PlaySound(s => s.tutorialShow);
+            hud.ShowTutorial("TIP", text);
+            int seen = tooltipsShown;
+            while (tooltipsShown == seen) yield return null;
+            yield return TutorialStepDone();
+            hud.HideTutorial();
         }
 
         /// <summary>教程的一步做到了：框变绿、弹一下、播音效，停一会儿让玩家看到再换下一步。</summary>
@@ -1056,9 +1082,9 @@ namespace SaturdayGame.Chess.View
                         }
                         break;
                     case GameEventType.Notice:
-                        // 提示：字幕里不带说话人，和对白一样点一下才继续
-                        hud.ShowCaption(null, e.Text);
-                        yield return WaitForClick();
+                        // 提示（目前只有“鼠标停在变身棋子上看说明”这一条）：和视角教程一样放在屏幕中间，
+                        // 玩家真的把鼠标停到一枚棋子上、说明弹出来了，才算做到
+                        yield return HoverTip(e.Text);
                         break;
                     case GameEventType.Captured:
                         // 青蛙的舌头：猎物被拖到青蛙脚下再消失
