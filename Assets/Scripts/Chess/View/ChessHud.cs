@@ -576,7 +576,9 @@ namespace SaturdayGame.Chess.View
                 bool hasIcon = info.Icon != null;
                 w.Icon.sprite = info.Icon;
                 w.Icon.enabled = hasIcon;
-                w.Icon.color = info.Interactable ? Color.white : new Color(0.55f, 0.55f, 0.55f, 0.6f);
+                // 放不了：图标去色变灰，但不调淡（原来半透明太浅，看不清）
+                w.Icon.material = info.Interactable ? null : GrayscaleMaterial();
+                w.Icon.color = info.Interactable ? Color.white : new Color(0.85f, 0.85f, 0.85f, 1f);
                 w.Icon.rectTransform.localScale = Vector3.one * (hasIcon && info.Active ? 1.12f : 1f);
                 w.Word.text = hasIcon ? "" : info.Word;
                 w.Word.color = info.Interactable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
@@ -599,6 +601,18 @@ namespace SaturdayGame.Chess.View
         {
             var mouse = Mouse.current;
             return mouse != null && RectTransformUtility.RectangleContainsScreenPoint((RectTransform)w.Button.transform, mouse.position.ReadValue(), null);
+        }
+
+        static Material grayscaleMaterial;
+
+        /// <summary>把 UI 图标变成灰度的材质（Resources 里的 UIGrayscale）；找不到着色器时返回 null（图标保持原色）。</summary>
+        static Material GrayscaleMaterial()
+        {
+            if (grayscaleMaterial != null) return grayscaleMaterial;
+            var shader = Resources.Load<Shader>("UIGrayscale");
+            if (shader == null) return null;
+            grayscaleMaterial = new Material(shader) { name = "UI Grayscale", hideFlags = HideFlags.DontSave };
+            return grayscaleMaterial;
         }
 
         static Sprite glowRing;

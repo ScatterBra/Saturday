@@ -1679,15 +1679,15 @@ MonoBehaviour:
     pitchJitter: 0
   thunder:
     clips:
-    - {fileID: 8300000, guid: 407f720504435824583e27236ba962ad, type: 3}
-    - {fileID: 8300000, guid: ade388f0721141b43bac67a72211b467, type: 3}
+    - {fileID: 8300000, guid: e5d90d822514d8a47b24f48187e9b34b, type: 3}
+    - {fileID: 8300000, guid: 370eb35b7383ade4e8634e99113c780b, type: 3}
     volume: 1
     pitchJitter: 0.05
   stormThunder:
     clips:
-    - {fileID: 8300000, guid: 407f720504435824583e27236ba962ad, type: 3}
-    - {fileID: 8300000, guid: ade388f0721141b43bac67a72211b467, type: 3}
-    volume: 0.7
+    - {fileID: 8300000, guid: e5d90d822514d8a47b24f48187e9b34b, type: 3}
+    - {fileID: 8300000, guid: 370eb35b7383ade4e8634e99113c780b, type: 3}
+    volume: 1
     pitchJitter: 0.05
   iceLance:
     clips:

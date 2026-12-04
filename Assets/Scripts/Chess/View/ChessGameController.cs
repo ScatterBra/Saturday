@@ -837,7 +837,7 @@ namespace SaturdayGame.Chess.View
                 Icon = desk == null ? null : skill == Stage3Skill.Beam ? desk.beamIcon : desk.dragonIcon,
                 Word = skill == Stage3Skill.Beam ? "Beam" : "Dragon",
                 // 小字只给正在放的、和选中的那一枚，满屏都是字会乱
-                Detail = active ? "Click to cancel" : ready && piece == selected ? "Takes your turn" : "",
+                Detail = active ? "Click to cancel" : ready && piece == selected ? "Click to aim" : "",
                 HoverDetail = ready ? null : reason,
                 Interactable = ready,
                 Active = active,
