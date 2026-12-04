@@ -440,6 +440,8 @@ namespace SaturdayGame.Chess.View
             if (UpdateRuleBook()) return;
             UpdateTooltip();
             UpdatePieceSkillButton();
+            // 演出开始了、或者不在选目标了：技能预览马上停
+            if (demoSquare.HasValue && (busy || game.Phase != GamePhase.ChoosingTarget)) StopSkillDemo();
             if (busy) return;
             if (game.Phase == GamePhase.OpponentTurn)
             {
@@ -452,6 +454,7 @@ namespace SaturdayGame.Chess.View
             UpdatePreview(mouse.position.ReadValue());
             UpdateRevivePreview(mouse.position.ReadValue());
             UpdateSkillPreview(mouse.position.ReadValue());
+            UpdateSkillDemo(mouse.position.ReadValue());
             // 右键原地单击 = 取消选中；点选技能目标时 = 跳过（拖动转视角在 UpdateOrbit 里）
             if (mouse.rightButton.wasReleasedThisFrame && !rightDragging)
             {
@@ -764,50 +767,62 @@ namespace SaturdayGame.Chess.View
             StartCoroutine(PlayEvents(game.DrainEvents()));
         }
 
-        /// <summary>点了棋子头顶的技能图标：没在放就开始放；正在选目标就取消，回到这枚棋子的走法。</summary>
-        void OnPieceSkillClicked()
+        /// <summary>点了某枚棋子头顶的技能图标：没在放就直接放它的技能；正在选目标时点同一枚就取消，回到这枚棋子的走法。</summary>
+        void OnPieceSkillClicked(int pieceId)
         {
             if (busy) return;
             if (castingPiece != null && game.Phase == GamePhase.ChoosingTarget)
             {
-                if (!game.PendingTarget.AllowSkip) return;
+                if (castingPiece.Id != pieceId || !game.PendingTarget.AllowSkip) return;
                 selectAfterEvents = castingPiece;
                 ResolveTarget(null);
                 return;
             }
-            if (selected != null) UsePieceSkill(selected);
+            if (game.Phase != GamePhase.PlayerTurn) return;
+            var piece = game.Board.GetPiece(pieceId);
+            if (piece != null && piece.OnBoard) UsePieceSkill(piece);
         }
 
+        readonly List<ChessHud.PieceSkillInfo> skillButtons = new List<ChessHud.PieceSkillInfo>();
+
         /// <summary>
-        /// 第三阶段选中象或马时，在它头顶弹出技能图标（冷却中、够不着时变灰并写原因）；
-        /// 放技能选目标时图标亮着，写“Click to cancel”。演出中、相机在转时收起来。
+        /// 第三阶段头顶的技能图标：轮到玩家时，每枚现在能放技能的象 / 马头顶一直挂着图标（用了、冷却中、被冻住就收起）；
+        /// 选目标时只留正在放的那一枚（点它取消）。
         /// </summary>
         void UpdatePieceSkillButton()
         {
-            var piece = castingPiece != null && game.Phase == GamePhase.ChoosingTarget ? castingPiece
-                : game.Phase == GamePhase.PlayerTurn ? selected : null;
-            var skill = piece != null && game.InStage3 && piece.Side == game.PlayerSide && piece.OnBoard ? ChessGame.PieceSkill(piece) : null;
-            if (busy || cameraTurning || skill == null || !board.TryGetPieceTop(piece.Id, out var top))
+            skillButtons.Clear();
+            if (!busy && !cameraTurning && game.InStage3)
             {
-                hud.HidePieceSkill();
-                return;
+                if (castingPiece != null && game.Phase == GamePhase.ChoosingTarget) AddSkillButton(castingPiece, true);
+                else if (game.Phase == GamePhase.PlayerTurn)
+                    foreach (int id in skillReady)
+                    {
+                        var piece = game.Board.GetPiece(id);
+                        if (piece != null && piece.OnBoard) AddSkillButton(piece, false);
+                    }
             }
+            if (skillButtons.Count == 0) hud.HidePieceSkill();
+            else hud.ShowPieceSkills(skillButtons);
+        }
+
+        void AddSkillButton(Piece piece, bool active)
+        {
+            var skill = ChessGame.PieceSkill(piece);
+            if (skill == null || !board.TryGetPieceTop(piece.Id, out var top)) return;
             var screen = boardCamera.WorldToScreenPoint(top);
-            if (screen.z <= 0f)
+            if (screen.z <= 0f) return;
+            skillButtons.Add(new ChessHud.PieceSkillInfo
             {
-                hud.HidePieceSkill();
-                return;
-            }
-            bool active = piece == castingPiece;
-            int cooldown = game.Cooldown(skill.Value);
-            bool usable = active || game.CanUseSkill(skill.Value, piece);
-            string detail = active ? "Click to cancel"
-                : piece.IsFrozen ? "Frozen"
-                : cooldown > 0 ? (cooldown == 1 ? "Ready next turn" : $"Ready in {cooldown} turns")
-                : usable ? "Takes your turn"
-                : "Nothing in reach";
-            var icon = desk == null ? null : skill == Stage3Skill.Beam ? desk.beamIcon : desk.dragonIcon;
-            hud.ShowPieceSkill(screen, icon, skill == Stage3Skill.Beam ? "Beam" : "Dragon", detail, usable, active);
+                PieceId = piece.Id,
+                Screen = screen,
+                Icon = desk == null ? null : skill == Stage3Skill.Beam ? desk.beamIcon : desk.dragonIcon,
+                Word = skill == Stage3Skill.Beam ? "Beam" : "Dragon",
+                // 小字只给正在放的、和选中的那一枚，满屏都是字会乱
+                Detail = active ? "Click to cancel" : piece == selected ? "Takes your turn" : "",
+                Interactable = true,
+                Active = active,
+            });
         }
 
         /// <summary>在规则书下方的被吃区里点选了一枚棋子（复活技能）。</summary>
@@ -929,6 +944,56 @@ namespace SaturdayGame.Chess.View
             HighlightRequest(request, hovered.HasValue ? request.Affected(hovered.Value) : null);
         }
 
+        // ---------- 技能预览动画 ----------
+
+        [Tooltip("技能预览：演完一遍停多少秒再演下一遍")]
+        public float skillDemoPause = 0.6f;
+        Coord? demoSquare;
+        Coroutine demoRoutine;
+
+        /// <summary>
+        /// 第三阶段点了象 / 马的技能、在选目标时：鼠标停在哪个能选的格子上，就在那里循环演一遍技能
+        /// （半透明的光束沿这条斜线冲过去；马变成龙、目标溶解掉），不用真的放就能看到效果。鼠标移开或点下去就停。
+        /// </summary>
+        void UpdateSkillDemo(Vector2 mousePosition)
+        {
+            var request = game.Phase == GamePhase.ChoosingTarget ? game.PendingTarget : null;
+            var skill = castingPiece != null ? ChessGame.PieceSkill(castingPiece) : null;
+            Coord? hovered = null;
+            if (request != null && !request.IsPieceRequest && request.Origin.HasValue && skill.HasValue && game.InStage3
+                && board.TryGetPointedCoord(boardCamera.ScreenPointToRay(mousePosition), out var c) && request.Options.Contains(c))
+                hovered = c;
+            if (hovered == demoSquare) return;
+            StopSkillDemo();
+            demoSquare = hovered;
+            if (hovered.HasValue) demoRoutine = StartCoroutine(SkillDemoLoop(skill.Value, request.Origin.Value, hovered.Value, castingPiece.Id));
+        }
+
+        IEnumerator SkillDemoLoop(Stage3Skill skill, Coord origin, Coord target, int casterId)
+        {
+            while (true)
+            {
+                if (skill == Stage3Skill.Beam)
+                {
+                    var line = BishopBeamSkill.LineThrough(game.Board, origin, target);
+                    if (line.Count == 0) yield break;
+                    yield return board.DemoBeam(origin, line[line.Count - 1]);
+                }
+                else if (skill == Stage3Skill.Dragon)
+                    yield return board.DemoDragon(casterId, target);
+                else yield break;
+                yield return new WaitForSeconds(skillDemoPause);
+            }
+        }
+
+        void StopSkillDemo()
+        {
+            if (demoRoutine != null) StopCoroutine(demoRoutine);
+            demoRoutine = null;
+            demoSquare = null;
+            if (board != null) board.StopSkillDemo();
+        }
+
         /// <summary>玩家被将军时王所在的格子（标红）。</summary>
         Coord? DangerSquare()
         {
@@ -994,6 +1059,7 @@ namespace SaturdayGame.Chess.View
 
         IEnumerator PlayEvents(List<GameEvent> events)
         {
+            StopSkillDemo();
             busy = true;
             RefreshSkillBar();
             board.HideGhost();
@@ -1251,7 +1317,8 @@ namespace SaturdayGame.Chess.View
                         hud.SetSkipLabel("Skip");
                         if (e.Request.IsPieceRequest) yield return ReturnToFront(); // 要在规则书的阵亡区里点
                         if (!e.Request.IsPieceRequest) HighlightRequest(e.Request);
-                        hud.ShowSkip(e.Request.AllowSkip);
+                        // 头顶技能（象的光束、马的火龙）点图标就能取消（"Click to cancel"），不再另外放 Skip 按钮
+                        hud.ShowSkip(e.Request.AllowSkip && castingPiece == null);
                         break;
                     case GameEventType.Dialogue:
                         hud.ShowCaption(e.Speaker, e.Text);
@@ -1311,22 +1378,19 @@ namespace SaturdayGame.Chess.View
                     var skill = ChessGame.PieceSkill(piece);
                     if (skill != null && game.CanUseSkill(skill.Value, piece)) skillReady.Add(piece.Id);
                 }
-            board.SetSkillReady(skillReady);
         }
 
-        /// <summary>每帧：放完技能（进冷却）、被吃、被冻住的棋子马上拿掉萤火虫；第三阶段结束了全拿掉。</summary>
+        /// <summary>每帧：放完技能（进冷却）、被吃、被冻住的棋子马上从能放技能的名单里拿掉（头顶图标跟着收起）；第三阶段结束了全拿掉。</summary>
         void UpdateSkillReady()
         {
             if (skillReady.Count == 0) return;
             bool over = !game.InStage3 || game.Phase == GamePhase.GameOver;
-            int before = skillReady.Count;
             skillReady.RemoveWhere(id =>
             {
                 var p = game.Board.GetPiece(id);
                 var skill = ChessGame.PieceSkill(p);
                 return over || p == null || !p.OnBoard || p.IsFrozen || skill == null || game.Cooldown(skill.Value) > 0;
             });
-            if (skillReady.Count != before) board.SetSkillReady(skillReady);
         }
 
         /// <summary>第三阶段左下角的雷暴按钮和积累条（吃掉敌人就涨，满了点按钮放）；满了云里闪电也变多。不是第三阶段就收起来。</summary>

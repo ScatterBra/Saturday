@@ -112,10 +112,6 @@ namespace SaturdayGame.Chess.View
         readonly float treeEffectScale;
         readonly GameObject explosionEffect, rainEffect, thunderEffect, thunderBlastEffect;
         readonly float thunderBlastScale = 0.5f;
-        readonly Color skillReadyGlowColor = new Color(0.3f, 0.65f, 1f, 1f);
-        readonly float skillReadyGlowSize = 1f, skillReadyGlowPeriod = 1.6f;
-        /// <summary>能放技能的棋子脚下的呼吸灯（挂在棋子下面，跟着棋子走）。</summary>
-        readonly Dictionary<int, GameObject> skillReadyFx = new Dictionary<int, GameObject>();
         readonly float explosionEffectScale = 0.5f, rainEffectScale = 1f, rainDuration = 2.5f, thunderEffectScale = 0.5f;
         readonly Color beamColor = new Color(2.5f, 2.2f, 0.9f);
         readonly GameObject beamEffect;
@@ -212,9 +208,6 @@ namespace SaturdayGame.Chess.View
                 thunderEffectScale = desk.thunderEffectScale;
                 thunderBlastEffect = desk.thunderBlastEffect;
                 thunderBlastScale = desk.thunderBlastScale;
-                skillReadyGlowColor = desk.skillReadyGlowColor;
-                skillReadyGlowSize = desk.skillReadyGlowSize;
-                skillReadyGlowPeriod = desk.skillReadyGlowPeriod;
                 beamColor = desk.beamColor;
                 beamEffect = desk.beamEffect;
                 beamEffectScale = desk.beamEffectScale;
@@ -1598,6 +1591,154 @@ namespace SaturdayGame.Chess.View
             ViewUtil.Destroy(beam);
         }
 
+        // ---------- 技能预览（选目标时鼠标停在格子上，循环演一遍） ----------
+
+        readonly List<GameObject> demoFx = new List<GameObject>();
+
+        /// <summary>技能预览的特效有多透明（1 = 和真的一样，越小越淡），像复活的半透明预览一样。</summary>
+        const float DemoAlpha = 0.4f;
+
+        /// <summary>
+        /// 光束预览：和真的一样从象沿斜线冲到尽头，只是半透明、不打死任何东西。
+        /// 等这一遍的特效（石刺、火星）全部消失了才结束，下一遍不会叠在上一遍上面。没有光束特效时什么都不演。
+        /// </summary>
+        public IEnumerator DemoBeam(Coord from, Coord to)
+        {
+            if (beamEffect == null) yield break;
+            float travel = Mathf.Max(0.1f, beamEffectTravel);
+            var fx = ParticleFx.Spawn(beamEffect, root, PiecePosition(from), beamEffectScale);
+            fx.name = "Skill Demo Beam";
+            demoFx.Add(fx);
+            var flat = SquareCenter(to) - SquareCenter(from);
+            fx.transform.localRotation = Quaternion.LookRotation(flat.normalized);
+            var head = fx.GetComponent<ParticleSystem>();
+            if (head != null)
+            {
+                var main = head.main;
+                main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                main.startSpeed = 0f;
+                main.startLifetime = travel + 0.1f;
+                var velocity = head.velocityOverLifetime;
+                velocity.enabled = false;
+            }
+            MakeGhostFx(fx, DemoAlpha);
+            ParticleFx.PlayOnce(fx);
+            for (float t = 0; t < travel; t += Time.deltaTime)
+            {
+                if (fx == null) yield break;
+                float u = t / travel;
+                var c = new Coord(from.X + Mathf.RoundToInt((to.X - from.X) * u), from.Y + Mathf.RoundToInt((to.Y - from.Y) * u));
+                var p = Vector3.Lerp(SquareCenter(from), SquareCenter(to), u);
+                p.y = TopOf(c.IsValid ? c : to);
+                fx.transform.localPosition = p;
+                yield return null;
+            }
+            if (fx == null) yield break;
+            fx.transform.localPosition = PiecePosition(to);
+            var systems = fx.GetComponentsInChildren<ParticleSystem>(true);
+            foreach (var ps in systems) ps.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+            // 等所有粒子都消失（PlayOnce 之后会自己删掉整个物体，这里不等那么久，没有活着的粒子就算完）
+            while (fx != null)
+            {
+                bool alive = false;
+                foreach (var ps in systems) if (ps != null && ps.IsAlive(false)) { alive = true; break; }
+                if (!alive) break;
+                yield return null;
+            }
+            if (fx != null) ViewUtil.Destroy(fx);
+            demoFx.Remove(fx);
+        }
+
+        /// <summary>把一个特效的所有粒子调成半透明（起始颜色的透明度 × alpha，材质颜色也乘上，粒子包有的材质只认材质颜色）。</summary>
+        static void MakeGhostFx(GameObject fx, float alpha)
+        {
+            foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var main = ps.main;
+                main.startColor = ScaleAlpha(main.startColor, alpha);
+            }
+            var block = new MaterialPropertyBlock();
+            foreach (var r in fx.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                var material = r.sharedMaterial;
+                if (material == null) continue;
+                r.GetPropertyBlock(block);
+                foreach (var name in new[] { "_BaseColor", "_TintColor", "_Color" })
+                {
+                    if (!material.HasProperty(name)) continue;
+                    var color = material.GetColor(name);
+                    color.a *= alpha;
+                    block.SetColor(name, color);
+                }
+                r.SetPropertyBlock(block);
+            }
+        }
+
+        static ParticleSystem.MinMaxGradient ScaleAlpha(ParticleSystem.MinMaxGradient g, float k)
+        {
+            Color Scale(Color c) { c.a *= k; return c; }
+            Gradient ScaleGradient(Gradient source)
+            {
+                if (source == null) return null;
+                var keys = source.alphaKeys;
+                for (int i = 0; i < keys.Length; i++) keys[i].alpha *= k;
+                var result = new Gradient { mode = source.mode };
+                result.SetKeys(source.colorKeys, keys);
+                return result;
+            }
+            switch (g.mode)
+            {
+                case ParticleSystemGradientMode.Color: return new ParticleSystem.MinMaxGradient(Scale(g.color));
+                case ParticleSystemGradientMode.TwoColors: return new ParticleSystem.MinMaxGradient(Scale(g.colorMin), Scale(g.colorMax));
+                case ParticleSystemGradientMode.Gradient: return new ParticleSystem.MinMaxGradient(ScaleGradient(g.gradient));
+                case ParticleSystemGradientMode.TwoGradients: return new ParticleSystem.MinMaxGradient(ScaleGradient(g.gradientMin), ScaleGradient(g.gradientMax));
+                default:
+                    return new ParticleSystem.MinMaxGradient(ScaleGradient(g.gradient)) { mode = ParticleSystemGradientMode.RandomColor };
+            }
+        }
+
+        PieceView demoClone;
+        PieceView demoHidden;
+
+        /// <summary>
+        /// 火龙预览：目标原地溶解（和真的被烧掉一样，只是用一个替身演，真的棋子先藏起来），
+        /// 溶解完停一下，目标重新出现。马保持原样。
+        /// </summary>
+        public IEnumerator DemoDragon(int knightId, Coord victim)
+        {
+            var target = board != null ? board.PieceAt(victim) : null;
+            if (target != null && dissolveMaterial != null && pieces.TryGetValue(target.Id, out var real))
+            {
+                var copy = target.Clone();
+                demoClone = new PieceView(factory, pieceRoot, copy);
+                demoClone.Root.name = "Skill Demo Dissolve";
+                demoClone.Refresh(copy, Stage3);
+                demoClone.Root.transform.localPosition = real.Root.transform.localPosition;
+                demoHidden = real;
+                real.Root.SetActive(false);
+                // 预览只溶解，不飘火星
+                yield return Dissolve(demoClone, false);
+                RemoveDemoClone();
+                yield return new WaitForSeconds(0.3f);
+            }
+        }
+
+        void RemoveDemoClone()
+        {
+            if (demoClone != null) demoClone.Destroy();
+            demoClone = null;
+            if (demoHidden != null && demoHidden.Root != null) demoHidden.Root.SetActive(true);
+            demoHidden = null;
+        }
+
+        /// <summary>停掉技能预览：特效全删、溶解的替身删掉（真的棋子重新出现）。</summary>
+        public void StopSkillDemo()
+        {
+            foreach (var fx in demoFx) if (fx != null) ViewUtil.Destroy(fx);
+            demoFx.Clear();
+            RemoveDemoClone();
+        }
+
         /// <summary>雷暴：范围里的格子闪白光，每格播一次特效。</summary>
         public IEnumerator AnimateThunder(IReadOnlyList<Coord> area, float duration)
         {
@@ -1625,36 +1766,6 @@ namespace SaturdayGame.Chess.View
         }
 
         /// <summary>雷暴闪完电：在范围的正中间（4 × 4 就是中间四格的交点）播一次爆炸特效。</summary>
-        /// <summary>
-        /// 第三阶段能放技能的棋子：这些棋子脚下亮一圈蓝色呼吸灯，不在里面的拿掉。挂在棋子下面，棋子走、被吃都跟着。
-        /// </summary>
-        public void SetSkillReady(ICollection<int> pieceIds)
-        {
-            var gone = new List<int>();
-            foreach (var pair in skillReadyFx)
-                if (pair.Value == null || !pieceIds.Contains(pair.Key)) gone.Add(pair.Key);
-            foreach (var id in gone)
-            {
-                if (skillReadyFx[id] != null) ViewUtil.Destroy(skillReadyFx[id]);
-                skillReadyFx.Remove(id);
-            }
-            foreach (var id in pieceIds)
-            {
-                if (skillReadyFx.ContainsKey(id) || !pieces.TryGetValue(id, out var view)) continue;
-                var glow = new GameObject("Skill Ready Glow");
-                glow.transform.SetParent(view.Root.transform, false);
-                // 平贴在棋子脚下（比格子高一点点，免得和格子打架）
-                glow.transform.localPosition = Vector3.up * 0.015f;
-                glow.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                glow.transform.localScale = Vector3.one * skillReadyGlowSize;
-                var sprite = glow.AddComponent<SpriteRenderer>();
-                sprite.sprite = BreathingGlow.GlowSprite();
-                sprite.color = skillReadyGlowColor;
-                glow.AddComponent<BreathingGlow>().period = skillReadyGlowPeriod;
-                skillReadyFx[id] = glow;
-            }
-        }
-
         public void PlayThunderBlast(IReadOnlyList<Coord> area)
         {
             if (thunderBlastEffect == null || area == null || area.Count == 0) return;
@@ -1755,7 +1866,8 @@ namespace SaturdayGame.Chess.View
         /// 被烧掉：棋子身上所有的图和模型换成溶解材质（贴图、颜色照抄），按噪声一块块镂空，边缘发光，同时飘一次火星。
         /// 棋子上的小字（剩几回合之类）直接收起来。
         /// </summary>
-        IEnumerator Dissolve(PieceView view)
+        /// <param name="sparks">false = 不飘火星粒子（火龙预览用）。</param>
+        IEnumerator Dissolve(PieceView view, bool sparks = true)
         {
             var materials = new List<Material>();
             var noiseOffset = new Vector4(Random.value * 10f, Random.value * 10f, Random.value * 10f, 0f);
@@ -1788,7 +1900,7 @@ namespace SaturdayGame.Chess.View
                 renderer.sharedMaterials = replaced;
             }
 
-            if (dissolveParticles != null)
+            if (sparks && dissolveParticles != null)
             {
                 var fx = ParticleFx.Spawn(dissolveParticles, root, view.Root.transform.localPosition + Vector3.up * 0.4f, dissolveParticlesScale);
                 fx.name = "Dissolve Effect";

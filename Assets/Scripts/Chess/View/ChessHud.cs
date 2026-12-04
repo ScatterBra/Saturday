@@ -46,7 +46,8 @@ namespace SaturdayGame.Chess.View
         /// <summary>第三阶段技能栏：点了手里的卡（用掉）。</summary>
         /// <summary>第三阶段技能栏：把手里的卡存进雷暴。</summary>
         /// <summary>第三阶段：点了棋子头顶弹出的技能图标。</summary>
-        public event Action PieceSkillClicked;
+        /// <summary>点了某枚棋子头顶的技能图标（参数是棋子编号）。</summary>
+        public event Action<int> PieceSkillClicked;
 
         /// <summary>技能栏上一个按钮的样子。</summary>
         public struct SkillSlot
@@ -128,10 +129,40 @@ namespace SaturdayGame.Chess.View
         Button thunderButton;
         Text thunderTitle, thunderDetail;
         // 棋子头顶的技能图标
-        RectTransform pieceSkillRoot;
-        Button pieceSkillButton;
-        Image pieceSkillIcon;
-        Text pieceSkillWord, pieceSkillDetail;
+        /// <summary>头顶技能按钮：每枚能放技能的棋子一个，用完的收起来留着下次用。</summary>
+        sealed class PieceSkillWidget
+        {
+            public RectTransform Root;
+            public Button Button;
+            public Image Icon;
+            public Outline Outline;
+            public Text Word, Detail;
+            /// <summary>图标外面一圈红色呼吸光：技能能放的时候一涨一落。</summary>
+            public Image Glow;
+            public float Phase;
+            public int PieceId;
+        }
+        static readonly Color SkillGlowColor = new Color(1f, 0.18f, 0.12f);
+        /// <summary>红色呼吸光一呼一吸多少秒。</summary>
+        const float SkillGlowPeriod = 1.4f;
+        readonly List<PieceSkillWidget> pieceSkills = new List<PieceSkillWidget>();
+        RectTransform pieceSkillParent;
+
+        /// <summary>一枚棋子头顶的技能按钮要显示的内容。</summary>
+        public struct PieceSkillInfo
+        {
+            public int PieceId;
+            /// <summary>棋子头顶的屏幕像素坐标。</summary>
+            public Vector2 Screen;
+            public Sprite Icon;
+            /// <summary>没有图标时按钮上写的字。</summary>
+            public string Word;
+            /// <summary>图标下面的小字（可以为空）。</summary>
+            public string Detail;
+            public bool Interactable;
+            /// <summary>正在选这个技能的目标。</summary>
+            public bool Active;
+        }
         RectTransform thunderFill;
         PieceArt art;
         ChessDesk desk;
@@ -488,6 +519,7 @@ namespace SaturdayGame.Chess.View
         void Update()
         {
             UpdateTutorialPop();
+            UpdateSkillGlows();
             UpdateCardHover();
             if (!thunderGlow || thunderButton == null || !skillBar.activeSelf) return;
             float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
@@ -518,29 +550,88 @@ namespace SaturdayGame.Chess.View
         }
 
         /// <summary>
-        /// 在棋子头顶（screenPosition 是它头顶的屏幕像素坐标）弹出技能图标。
-        /// icon 为 null 时按钮上写 word；detail 是图标下面的小字（冷却、取消……）；active = 正在选这个技能的目标。
+        /// 在每枚棋子头顶弹出技能图标（list 里一枚一个），多出来的收起来。
+        /// 有图标时不画方形底，圆形图标本身就是按钮；正在瞄准时图标放大一点，用不了时变灰变淡。
         /// </summary>
-        public void ShowPieceSkill(Vector2 screenPosition, Sprite icon, string word, string detail, bool interactable, bool active)
+        public void ShowPieceSkills(IReadOnlyList<PieceSkillInfo> list)
         {
             var canvasRect = (RectTransform)transform;
             float scale = canvasRect.lossyScale.x > 0f ? canvasRect.lossyScale.x : 1f;
-            pieceSkillRoot.anchoredPosition = screenPosition / scale + new Vector2(0f, 10f);
-            pieceSkillIcon.sprite = icon;
-            pieceSkillIcon.enabled = icon != null;
-            pieceSkillIcon.color = interactable ? Color.white : new Color(1f, 1f, 1f, 0.4f);
-            pieceSkillWord.text = icon != null ? "" : word;
-            pieceSkillWord.color = interactable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
-            pieceSkillDetail.text = detail ?? "";
-            pieceSkillButton.interactable = interactable;
-            pieceSkillButton.GetComponent<Image>().color = active ? new Color(1f, 0.82f, 0.3f, 0.98f)
-                : interactable ? new Color(0.85f, 0.5f, 0.12f, 0.95f) : new Color(0.25f, 0.22f, 0.2f, 0.8f);
-            pieceSkillRoot.gameObject.SetActive(true);
+            while (pieceSkills.Count < list.Count) pieceSkills.Add(CreatePieceSkill());
+            for (int i = 0; i < pieceSkills.Count; i++)
+            {
+                var w = pieceSkills[i];
+                if (i >= list.Count)
+                {
+                    w.Root.gameObject.SetActive(false);
+                    continue;
+                }
+                var info = list[i];
+                w.PieceId = info.PieceId;
+                w.Root.anchoredPosition = info.Screen / scale + new Vector2(0f, 10f);
+                bool hasIcon = info.Icon != null;
+                w.Icon.sprite = info.Icon;
+                w.Icon.enabled = hasIcon;
+                w.Icon.color = info.Interactable ? Color.white : new Color(0.55f, 0.55f, 0.55f, 0.6f);
+                w.Icon.rectTransform.localScale = Vector3.one * (hasIcon && info.Active ? 1.12f : 1f);
+                w.Word.text = hasIcon ? "" : info.Word;
+                w.Word.color = info.Interactable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+                w.Detail.text = info.Detail ?? "";
+                w.Button.interactable = info.Interactable;
+                var buttonColor = info.Active ? new Color(1f, 0.82f, 0.3f, 0.98f)
+                    : info.Interactable ? new Color(0.85f, 0.5f, 0.12f, 0.95f) : new Color(0.25f, 0.22f, 0.2f, 0.8f);
+                w.Button.GetComponent<Image>().color = hasIcon ? Color.clear : buttonColor;
+                w.Outline.enabled = !hasIcon;
+                // 能放的技能图标外面一圈红光；正在选目标的那一枚不亮（它已经放大了）
+                w.Glow.enabled = info.Interactable && !info.Active;
+                w.Root.gameObject.SetActive(true);
+            }
+        }
+
+        static Sprite glowRing;
+
+        /// <summary>一圈柔光的贴图（运行时生成）：中间淡、边上一圈亮、往外渐隐。技能图标外面的红光用它。</summary>
+        static Sprite GlowRingSprite()
+        {
+            if (glowRing != null) return glowRing;
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size * 2f - 1f, dy = (y + 0.5f) / size * 2f - 1f;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    // 一圈亮环（在 0.72 处最亮）+ 里面一层淡淡的底光，到边缘为 0
+                    float ring = Mathf.Exp(-Mathf.Pow((r - 0.72f) / 0.13f, 2f));
+                    float fill = 0.3f * Mathf.Clamp01(1f - r / 0.8f);
+                    float a = Mathf.Clamp01(ring + fill) * Mathf.Clamp01((1f - r) / 0.1f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255f));
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            glowRing = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+            glowRing.hideFlags = HideFlags.DontSave;
+            return glowRing;
+        }
+
+        /// <summary>技能图标外面那圈红光一涨一落（亮度 0.3–1，大小 ±10%），几个图标各自错开。</summary>
+        void UpdateSkillGlows()
+        {
+            foreach (var w in pieceSkills)
+            {
+                if (!w.Root.gameObject.activeSelf || !w.Glow.enabled) continue;
+                float t = (Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / SkillGlowPeriod + w.Phase) + 1f) * 0.5f;
+                var c = SkillGlowColor;
+                c.a = Mathf.Lerp(0.3f, 1f, t);
+                w.Glow.color = c;
+                w.Glow.rectTransform.localScale = Vector3.one * (0.95f + 0.15f * t);
+            }
         }
 
         public void HidePieceSkill()
         {
-            if (pieceSkillRoot != null) pieceSkillRoot.gameObject.SetActive(false);
+            foreach (var w in pieceSkills) w.Root.gameObject.SetActive(false);
         }
 
         /// <summary>风暴沙尘的浓度，0 = 看不见，1 = 完全盖住画面。</summary>
@@ -714,37 +805,52 @@ namespace SaturdayGame.Chess.View
             skillBar.SetActive(false);
         }
 
-        /// <summary>棋子头顶的技能图标：一个方形按钮（有图标放图标，没有就写字），下面一行小字。</summary>
+        /// <summary>棋子头顶的技能图标挂在这一层下面（按钮用到时才建，见 CreatePieceSkill）。</summary>
         void BuildPieceSkill(RectTransform root)
         {
-            const float size = 60f;
-            pieceSkillRoot = Rect(root, "Piece Skill", Vector2.zero, Vector2.zero, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(200, size + 24));
-            var buttonRect = Panel(pieceSkillRoot, "Button", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(size, size), new Color(0.85f, 0.5f, 0.12f, 0.95f));
-            var outline = buttonRect.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.12f, 0.08f, 0.05f, 0.9f);
-            outline.effectDistance = new Vector2(2, -2);
-            pieceSkillButton = buttonRect.gameObject.AddComponent<Button>();
-            pieceSkillButton.onClick.AddListener(() => PieceSkillClicked?.Invoke());
-            var iconRect = Rect(buttonRect, "Icon", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-10, -10));
-            pieceSkillIcon = iconRect.gameObject.AddComponent<Image>();
-            pieceSkillIcon.preserveAspect = true;
-            pieceSkillIcon.raycastTarget = false;
-            pieceSkillWord = Label(buttonRect, "Word", "", 15, FontStyle.Bold, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(-6, -6), stretch: true);
-            pieceSkillWord.raycastTarget = false;
-            pieceSkillDetail = Label(pieceSkillRoot, "Detail", "", 16, FontStyle.Bold, TextAnchor.LowerCenter, Vector2.zero, Vector2.zero);
-            var detailRect = pieceSkillDetail.rectTransform;
+            pieceSkillParent = Rect(root, "Piece Skills", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        }
+
+        /// <summary>一个头顶技能按钮：圆形图标（没有图标时是写着字的方形按钮），下面一行小字。</summary>
+        PieceSkillWidget CreatePieceSkill()
+        {
+            const float size = 56f;
+            var w = new PieceSkillWidget();
+            w.Root = Rect(pieceSkillParent, "Piece Skill", Vector2.zero, Vector2.zero, new Vector2(0.5f, 0f), Vector2.zero, new Vector2(200, size + 24));
+            // 红色呼吸光垫在按钮下面，比按钮大一圈，从图标边上往外透出来
+            var glowRect = Rect(w.Root, "Glow", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -size / 2f), new Vector2(size * 1.6f, size * 1.6f));
+            w.Glow = glowRect.gameObject.AddComponent<Image>();
+            w.Glow.sprite = GlowRingSprite();
+            w.Glow.color = SkillGlowColor;
+            w.Glow.raycastTarget = false;
+            w.Phase = UnityEngine.Random.value * Mathf.PI * 2f;
+            var buttonRect = Panel(w.Root, "Button", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(size, size), new Color(0.85f, 0.5f, 0.12f, 0.95f));
+            w.Outline = buttonRect.gameObject.AddComponent<Outline>();
+            w.Outline.effectColor = new Color(0.12f, 0.08f, 0.05f, 0.9f);
+            w.Outline.effectDistance = new Vector2(2, -2);
+            w.Button = buttonRect.gameObject.AddComponent<Button>();
+            w.Button.onClick.AddListener(() => PieceSkillClicked?.Invoke(w.PieceId));
+            var iconRect = Rect(buttonRect, "Icon", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            w.Icon = iconRect.gameObject.AddComponent<Image>();
+            w.Icon.preserveAspect = true;
+            w.Icon.raycastTarget = false;
+            w.Word = Label(buttonRect, "Word", "", 15, FontStyle.Bold, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(-6, -6), stretch: true);
+            w.Word.raycastTarget = false;
+            w.Detail = Label(w.Root, "Detail", "", 16, FontStyle.Bold, TextAnchor.LowerCenter, Vector2.zero, Vector2.zero);
+            var detailRect = w.Detail.rectTransform;
             detailRect.anchorMin = new Vector2(0f, 0f);
             detailRect.anchorMax = new Vector2(1f, 0f);
             detailRect.pivot = new Vector2(0.5f, 0f);
             detailRect.anchoredPosition = Vector2.zero;
             detailRect.sizeDelta = new Vector2(0f, 22f);
-            pieceSkillDetail.color = Color.white;
-            pieceSkillDetail.raycastTarget = false;
-            pieceSkillDetail.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var shadow = pieceSkillDetail.gameObject.AddComponent<Shadow>();
+            w.Detail.color = Color.white;
+            w.Detail.raycastTarget = false;
+            w.Detail.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var shadow = w.Detail.gameObject.AddComponent<Shadow>();
             shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
             shadow.effectDistance = new Vector2(2, -2);
-            pieceSkillRoot.gameObject.SetActive(false);
+            w.Root.gameObject.SetActive(false);
+            return w;
         }
 
         Button SkillButton(RectTransform parent, string name, float y, float width, Action onClick, out Text title, out Text detail)

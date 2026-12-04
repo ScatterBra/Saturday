@@ -98,6 +98,8 @@ namespace SaturdayGame.Chess.View
             // 贴图已经画出来的外观就不再显示占位圆环 / 冻结方块和对应的小字
             // 用贴图显示时不画圆环（俯视角下圆环会盖住贴图），改成给贴图染上外观的颜色
             string skin = resolved.ShowsSkin ? null : piece.Skin;
+            // 第三阶段马喷火时会短暂变成 dragon 外观，但没有龙的图：不显示占位的橙色圆环和 dragon 字样，保持马的样子
+            if (stage3 && skin == "dragon") skin = null;
             ring.SetActive(skin != null && !useSprite);
             if (skin != null && !useSprite) factory.SetColor(ring, SkinColor(skin));
             if (skin != null && useSprite && sprite != null)
