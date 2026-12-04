@@ -1167,15 +1167,18 @@ namespace SaturdayGame.Chess.View
         }
 
         /// <summary>消防栓从 from 朝 toward 那一格喷水的动画（长度固定，不等它播完）。</summary>
-        public void PlayHydrantSpray(Coord from, Coord toward)
+        public void PlayHydrantSpray(Coord from, Coord toward) => SpawnHydrantSpray(from, toward);
+
+        LineSpriteAnimation SpawnHydrantSpray(Coord from, Coord toward)
         {
-            if (hydrantSprayFrames == null || hydrantSprayFrames.Length == 0) return;
+            if (hydrantSprayFrames == null || hydrantSprayFrames.Length == 0) return null;
             var localDirection = (SquareCenter(toward) - SquareCenter(from)).normalized;
             // 起点沿喷水方向往前挪一点，水柱不会从消防栓身体里冒出来
             var start = PiecePosition(from) + Vector3.up * hydrantSprayHeight + localDirection * hydrantSprayOffset;
             var direction = root.TransformDirection(localDirection);
             var spray = LineSpriteAnimation.Play(root, start, direction, hydrantSprayFrames, hydrantSprayFps, factory.Camera);
             spray.name = "Hydrant Spray";
+            return spray;
         }
 
         /// <summary>棋子变回原来的样子（例如喷完火的龙变回马）：和树出现、消失一样冒一团粉尘。</summary>
@@ -1312,9 +1315,10 @@ namespace SaturdayGame.Chess.View
         /// <param name="effectArrow">effect 的箭头颜色（消防栓蓝、青蛙绿）；会掉进岩浆时箭头一律红色。</param>
         public void Highlight(Coord? selected, IEnumerable<Move> moves, IEnumerable<Coord> pickOptions, Move? lastMove, Coord? danger = null,
             (Coord From, Coord To, bool Burns)? effect = null, IEnumerable<Coord> affected = null, IEnumerable<Coord> moveLike = null,
-            Color? effectArrow = null)
+            Color? effectArrow = null, bool effectGlow = false)
         {
             ShowEffectArrow(effect, effectArrow);
+            SetPickFrames(pickOptions, moveLike, effectGlow && effect.HasValue ? new[] { effect.Value.From, effect.Value.To } : null);
             var colors = new Color[64];
             var marks = new Color[64]; // 有棋盘图时的色块，alpha = 0 表示不显示
             for (int i = 0; i < 64; i++)
@@ -1336,7 +1340,8 @@ namespace SaturdayGame.Chess.View
             if (moves != null)
                 foreach (var m in moves)
                     Mark(colors, marks, m.To.Index, board.PieceAt(m.To) != null || board.IsLava(m.To) || board.IsCake(m.To) ? CaptureTarget : MoveTarget, 1f, 0.55f);
-            if (pickOptions != null)
+            // 第三阶段可选格子不再上底色（会盖住草地，红色呼吸灯就看不出来了），只靠呼吸灯；会打到自己人的警告色照旧
+            if (pickOptions != null && !Stage3)
                 foreach (var c in pickOptions)
                     Mark(colors, marks, c.Index, PickTarget, 1f, 0.55f);
             if (moveLike != null)
@@ -1344,6 +1349,7 @@ namespace SaturdayGame.Chess.View
                 {
                     var occupant = board?.PieceAt(c);
                     var color = occupant == null ? MoveTarget : occupant.Side == board.Rescuer ? FriendlyFire : CaptureTarget;
+                    if (Stage3 && color != FriendlyFire) continue;
                     Mark(colors, marks, c.Index, color, 1f, 0.55f);
                 }
             if (danger.HasValue) Mark(colors, marks, danger.Value.Index, Danger, 1f, 0.6f);
@@ -1407,6 +1413,98 @@ namespace SaturdayGame.Chess.View
                     overlays[i].color = marks[i];
                 }
             }
+        }
+
+        // ---------- 选格子时的方形呼吸灯 ----------
+
+        /// <summary>呼吸灯一呼一吸几秒。</summary>
+        const float PickGlowPeriod = 1.6f;
+        /// <summary>呼吸灯最暗、最亮时的透明度。</summary>
+        const float PickGlowMinAlpha = 0.25f, PickGlowMaxAlpha = 0.9f;
+        /// <summary>最亮时比最暗时大多少（0.1 = 大 10%）。</summary>
+        const float PickGlowGrow = 0.08f;
+        /// <summary>呼吸灯的颜色：第一、二阶段棋盘本身是红白格，用金色；第三阶段是草地，用红色。</summary>
+        static readonly Color PickGlowGold = new Color(1f, 0.82f, 0.2f), PickGlowRed = new Color(1f, 0.12f, 0.08f);
+        /// <summary>呼吸灯贴在格子顶面上方多高（盖在色块上面、棋子下面）。</summary>
+        const float PickGlowLift = 0.008f;
+        static Sprite pickGlowSprite;
+        readonly List<SpriteRenderer> pickGlows = new List<SpriteRenderer>();
+        readonly List<float> pickGlowPhases = new List<float>();
+        readonly List<Coord> pickGlowSquares = new List<Coord>();
+
+        /// <summary>
+        /// 每个能点的格子（选目标时的可选格子，包括像走法一样显示的马的火龙、象的光束）上放一个方形呼吸灯；
+        /// 两个都是 null 时收起来。跟着 Highlight 一起换，不用另外管。
+        /// </summary>
+        /// <param name="effectSquares">走棋预览里会被波及的格子（消防栓：被喷的目标、被冲到的格子；青蛙：被吃的目标、青蛙的落点），也亮呼吸灯。</param>
+        void SetPickFrames(IEnumerable<Coord> pickOptions, IEnumerable<Coord> moveLike, IEnumerable<Coord> effectSquares = null)
+        {
+            pickGlowSquares.Clear();
+            if (pickOptions != null) pickGlowSquares.AddRange(pickOptions);
+            foreach (var list in new[] { moveLike, effectSquares })
+                if (list != null)
+                    foreach (var c in list)
+                        if (!pickGlowSquares.Contains(c)) pickGlowSquares.Add(c);
+            if (pickGlowSprite == null) pickGlowSprite = MakePickGlowSprite();
+            while (pickGlows.Count < pickGlowSquares.Count)
+            {
+                var glow = FlatSprite("Pick Glow", pickGlowSprite, Vector3.zero, -9);
+                glow.enabled = false;
+                pickGlows.Add(glow);
+                // 几格各自错开一点，不会整齐地一起闪
+                pickGlowPhases.Add(Random.value * Mathf.PI * 2f);
+            }
+            for (int i = 0; i < pickGlows.Count; i++) pickGlows[i].enabled = i < pickGlowSquares.Count;
+            UpdatePickFrames(null);
+        }
+
+        /// <summary>
+        /// 每帧调：呼吸灯的亮度和大小慢慢一涨一落。hovered 是鼠标指着的格子：那一格停在最亮最大，其他的暗下去一些。
+        /// </summary>
+        public void UpdatePickFrames(Coord? hovered)
+        {
+            if (pickGlowSquares.Count == 0) return;
+            bool anyHovered = hovered.HasValue && pickGlowSquares.Contains(hovered.Value);
+            for (int i = 0; i < pickGlowSquares.Count && i < pickGlows.Count; i++)
+            {
+                var glow = pickGlows[i];
+                var c = pickGlowSquares[i];
+                bool on = anyHovered && c == hovered.Value;
+                float t = on ? 1f : (Mathf.Sin(Time.time * Mathf.PI * 2f / PickGlowPeriod + pickGlowPhases[i]) + 1f) * 0.5f;
+                var color = Stage3 ? PickGlowRed : PickGlowGold;
+                color.a = on ? 1f : Mathf.Lerp(PickGlowMinAlpha, PickGlowMaxAlpha, t) * (anyHovered ? 0.5f : 1f);
+                glow.color = color;
+                glow.transform.localScale = Vector3.one * (0.92f * (1f + PickGlowGrow * t));
+                // 第三阶段地形升起来时跟着格子顶面走
+                glow.transform.localPosition = SquareCenter(c) + Vector3.up * (TopOf(c) + PickGlowLift);
+            }
+        }
+
+        /// <summary>
+        /// 方形呼吸灯的贴图（白色，颜色由 SpriteRenderer 染）：圆角方框的边上最亮，往格子里面慢慢变淡，框外面没有光。
+        /// </summary>
+        static Sprite MakePickGlowSprite()
+        {
+            const int size = 128;
+            const float half = 0.96f, radius = 0.14f, fade = 0.45f;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "Pick Glow", wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.DontSave };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float px = (x + 0.5f) / size * 2f - 1f, py = (y + 0.5f) / size * 2f - 1f;
+                    // 到圆角方框的距离：框上为 0，里面为负，外面为正
+                    float qx = Mathf.Abs(px) - (half - radius), qy = Mathf.Abs(py) - (half - radius);
+                    float d = new Vector2(Mathf.Max(qx, 0f), Mathf.Max(qy, 0f)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
+                    // 里面：从框往里按指数慢慢变淡；外面：一两个像素内收掉（不留锯齿）
+                    float a = d <= 0f ? Mathf.Exp(d / fade * 2.3f) : Mathf.Clamp01(1f - d / 0.03f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a) * 255f));
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            var sprite = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+            sprite.hideFlags = HideFlags.DontSave;
+            return sprite;
         }
 
         // ---------- 消防栓、青蛙预览的箭头 ----------
@@ -1822,41 +1920,69 @@ namespace SaturdayGame.Chess.View
         /// 幽灵猎物被舌头拖到青蛙脚下、缩小消失。青蛙吃撑倒下不演，留给玩家真走的时候看。演完停一下，幽灵都收掉。
         /// </summary>
         public IEnumerator DemoFrog(int frogId, int victimId, Coord landing, float hopDuration, float pullDuration, float shrinkDuration)
-        {
-            var frog = board != null ? board.GetPiece(frogId) : null;
-            var prey = board != null ? board.GetPiece(victimId) : null;
-            if (frog == null || prey == null || !frog.OnBoard || !prey.OnBoard) yield break;
+            => DemoRookLanding(frogId, victimId, landing, landing, false, true, hopDuration, pullDuration, shrinkDuration);
 
-            var frogGhost = DemoGhost(frog, frog.Pos, "Skill Demo Frog");
-            if (frogGhost == null) yield break;
-            var start = PiecePosition(frog.Pos);
+        /// <summary>
+        /// 消防栓走棋预览（和青蛙一样全用幽灵演）：幽灵消防栓跳到落点，喷一道半透明的水，幽灵目标被冲到 pushedTo；
+        /// 会掉进岩浆的（burns）冲到后缩小消失。
+        /// </summary>
+        public IEnumerator DemoHydrant(int hydrantId, int victimId, Coord landing, Coord pushedTo, bool burns, float hopDuration, float pushDuration, float shrinkDuration)
+            => DemoRookLanding(hydrantId, victimId, landing, pushedTo, true, burns, hopDuration, pushDuration, shrinkDuration);
+
+        /// <summary>青蛙、消防栓预览共用：车的幽灵跳到 landing，（消防栓先喷水）目标的幽灵滑到 victimTo，vanish 时再缩小消失。</summary>
+        IEnumerator DemoRookLanding(int rookId, int victimId, Coord landing, Coord victimTo, bool spray, bool vanish,
+            float hopDuration, float slideDuration, float shrinkDuration)
+        {
+            var rook = board != null ? board.GetPiece(rookId) : null;
+            var prey = board != null ? board.GetPiece(victimId) : null;
+            if (rook == null || prey == null || !rook.OnBoard || !prey.OnBoard) yield break;
+
+            var rookGhost = DemoGhost(rook, rook.Pos, "Skill Demo Rook");
+            if (rookGhost == null) yield break;
+            var start = PiecePosition(rook.Pos);
             var end = PiecePosition(landing);
             for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, hopDuration))
             {
                 float k = Mathf.SmoothStep(0, 1, t);
-                frogGhost.SetPosition(Vector3.Lerp(start, end, k) + Vector3.up * Mathf.Sin(k * Mathf.PI) * FrogHopHeight);
+                rookGhost.SetPosition(Vector3.Lerp(start, end, k) + Vector3.up * Mathf.Sin(k * Mathf.PI) * FrogHopHeight);
                 yield return null;
             }
-            frogGhost.SetPosition(end);
+            rookGhost.SetPosition(end);
             yield return new WaitForSeconds(0.15f);
 
-            var preyGhost = DemoGhost(prey, prey.Pos, "Skill Demo Frog Prey");
+            if (spray)
+            {
+                var water = SpawnHydrantSpray(landing, prey.Pos);
+                if (water != null)
+                {
+                    water.name = "Skill Demo Spray";
+                    var sprite = water.GetComponent<SpriteRenderer>();
+                    if (sprite != null) sprite.color = new Color(sprite.color.r, sprite.color.g, sprite.color.b, sprite.color.a * DemoAlpha);
+                    demoFx.Add(water.gameObject);
+                }
+            }
+
+            var preyGhost = DemoGhost(prey, prey.Pos, "Skill Demo Prey");
             var preyStart = PiecePosition(prey.Pos);
-            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, pullDuration))
+            var preyEnd = PiecePosition(victimTo);
+            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, slideDuration))
             {
                 float k = 1f - (1f - t) * (1f - t);
-                preyGhost.SetPosition(Vector3.Lerp(preyStart, end, k));
+                preyGhost.SetPosition(Vector3.Lerp(preyStart, preyEnd, k));
                 preyGhost.Root.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * Mathf.PI * 3f) * 12f * (1f - t));
                 yield return null;
             }
             preyGhost.Root.transform.localRotation = Quaternion.identity;
-            preyGhost.SetPosition(end);
-            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, shrinkDuration))
+            preyGhost.SetPosition(preyEnd);
+            if (vanish)
             {
-                preyGhost.Root.transform.localScale = Vector3.one * (1f - t);
-                yield return null;
+                for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, shrinkDuration))
+                {
+                    preyGhost.Root.transform.localScale = Vector3.one * (1f - t);
+                    yield return null;
+                }
+                preyGhost.Root.SetActive(false);
             }
-            preyGhost.Root.SetActive(false);
             yield return new WaitForSeconds(0.5f);
             RemoveDemoGhosts();
         }

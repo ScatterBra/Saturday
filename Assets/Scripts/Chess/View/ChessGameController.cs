@@ -435,6 +435,7 @@ namespace SaturdayGame.Chess.View
             if (game == null) return;
             if (UpdateQuitDialog()) return;
             UpdateOrbit();
+            board.UpdatePickFrames(PickHover());
             // 规则书举着（或鼠标在规则书上点了）的时候，棋盘不响应
             UpdateSkillReady();
             if (UpdateRuleBook()) return;
@@ -442,7 +443,7 @@ namespace SaturdayGame.Chess.View
             UpdatePieceSkillButton();
             // 演出开始了、或者不在选目标了：技能预览马上停
             if (demoSquare.HasValue && (busy || game.Phase != GamePhase.ChoosingTarget)) StopSkillDemo();
-            if (frogDemoRoutine != null && (busy || game.Phase != GamePhase.PlayerTurn || selected == null)) StopFrogDemo();
+            if (landingDemoRoutine != null && (busy || game.Phase != GamePhase.PlayerTurn || selected == null)) StopLandingDemo();
             if (busy) return;
             if (game.Phase == GamePhase.OpponentTurn)
             {
@@ -845,7 +846,7 @@ namespace SaturdayGame.Chess.View
 
         void Select(Piece piece)
         {
-            StopFrogDemo();
+            StopLandingDemo();
             selected = piece;
             selectedMoves = game.MovesFor(piece);
             previewSquare = null;
@@ -859,7 +860,7 @@ namespace SaturdayGame.Chess.View
 
         void Deselect()
         {
-            StopFrogDemo();
+            StopLandingDemo();
             selected = null;
             selectedMoves.Clear();
             previewSquare = null;
@@ -882,7 +883,7 @@ namespace SaturdayGame.Chess.View
 
             previewSquare = hovered;
             preview = null;
-            StopFrogDemo();
+            StopLandingDemo();
             if (selected == null) return; // 选中的棋子已经没了（例如开了新局），只清掉记录
             if (hovered.HasValue)
             {
@@ -894,15 +895,15 @@ namespace SaturdayGame.Chess.View
                 bool frogAte = result.Captured != null && mover.Skin == FireHydrantRule.Frog;
                 var options = result.CastleTaken || frogAte ? new List<HydrantSpray.Result>() : FireHydrantRule.EffectCandidates(next, mover);
                 if (options.Count > 0) preview = options[Random.Range(0, options.Count)];
-                // 青蛙：除了箭头，再用幽灵循环演一遍：青蛙跳过去，舌头把猎物拖过来吃掉
-                if (preview.HasValue && mover.Skin == FireHydrantRule.Frog)
-                    frogDemoRoutine = StartCoroutine(FrogDemoLoop(mover.Id, preview.Value.Piece.Id, hovered.Value));
+                // 青蛙、消防栓：除了箭头，再用幽灵循环演一遍：跳过去，舌头把猎物拖过来吃掉 / 喷水把目标冲走
+                if (preview.HasValue && (mover.Skin == FireHydrantRule.Frog || mover.Skin == FireHydrantRule.Hydrant))
+                    landingDemoRoutine = StartCoroutine(LandingDemoLoop(mover.Id, mover.Skin == FireHydrantRule.Hydrant, preview.Value, hovered.Value));
             }
             // 箭头颜色：消防栓喷水是蓝的，青蛙舌头是绿的（会掉进岩浆时 BoardView 画成红的）
             var arrow = selected.Skin == FireHydrantRule.Hydrant ? new Color(0.25f, 0.6f, 1f) : new Color(0.35f, 0.8f, 0.3f);
             board.Highlight(selected.Pos, selectedMoves, null, lastMove, DangerSquare(),
                 preview.HasValue ? (preview.Value.Piece.Pos, preview.Value.To, preview.Value.Burns) : ((Coord, Coord, bool)?)null,
-                effectArrow: arrow);
+                effectArrow: arrow, effectGlow: selected.Skin == FireHydrantRule.Hydrant || selected.Skin == FireHydrantRule.Frog);
         }
 
         /// <summary>复活时挑位置：鼠标停在哪个可选格子上，就在那里显示这枚棋子复活后的样子。</summary>
@@ -926,6 +927,16 @@ namespace SaturdayGame.Chess.View
         Piece castingPiece;
 
         /// <summary>点选格子时的高亮：有 Origin 的（象的光束）像下棋一样显示，其余照普通点选显示。</summary>
+        /// <summary>选目标时鼠标指着的可选格子（选格子的方形呼吸灯用它决定哪一格最亮）；不在选格子时为 null。</summary>
+        Coord? PickHover()
+        {
+            var request = !busy && game.Phase == GamePhase.ChoosingTarget ? game.PendingTarget : null;
+            var mouse = Mouse.current;
+            if (request == null || request.IsPieceRequest || mouse == null) return null;
+            if (board.TryGetPointedCoord(boardCamera.ScreenPointToRay(mouse.position.ReadValue()), out var c) && request.Options.Contains(c)) return c;
+            return null;
+        }
+
         void HighlightRequest(TargetRequest request, IEnumerable<Coord> affected = null)
         {
             if (request.Origin.HasValue)
@@ -993,32 +1004,37 @@ namespace SaturdayGame.Chess.View
             }
         }
 
-        Coroutine frogDemoRoutine;
+        Coroutine landingDemoRoutine;
 
         /// <summary>
-        /// 青蛙走棋预览：鼠标停在落点上时，用半透明的幽灵反复演：青蛙跳到落点，猎物被舌头拖过来、缩小消失。
-        /// 吃撑倒下不演（留给玩家真走的时候看）。
+        /// 青蛙、消防栓走棋预览：鼠标停在落点上时，用半透明的幽灵反复演。
+        /// 青蛙：跳到落点，猎物被舌头拖过来、缩小消失（吃撑倒下不演，留给玩家真走的时候看）。
+        /// 消防栓：跳到落点，喷水，目标被冲到 effect.To（会掉进岩浆的冲到后缩小消失）。
         /// </summary>
-        IEnumerator FrogDemoLoop(int frogId, int victimId, Coord landing)
+        IEnumerator LandingDemoLoop(int rookId, bool hydrant, HydrantSpray.Result effect, Coord landing)
         {
+            float hop = Mathf.Max(0.4f, moveDuration * 2f);
             while (true)
             {
-                yield return board.DemoFrog(frogId, victimId, landing, Mathf.Max(0.4f, moveDuration * 2f), effectDuration, effectDuration * 0.6f);
+                if (hydrant)
+                    yield return board.DemoHydrant(rookId, effect.Piece.Id, landing, effect.To, effect.Burns, hop, effectDuration * 1.5f, effectDuration * 0.6f);
+                else
+                    yield return board.DemoFrog(rookId, effect.Piece.Id, landing, hop, effectDuration, effectDuration * 0.6f);
                 yield return new WaitForSeconds(skillDemoPause);
             }
         }
 
-        void StopFrogDemo()
+        void StopLandingDemo()
         {
-            if (frogDemoRoutine == null) return;
-            StopCoroutine(frogDemoRoutine);
-            frogDemoRoutine = null;
+            if (landingDemoRoutine == null) return;
+            StopCoroutine(landingDemoRoutine);
+            landingDemoRoutine = null;
             if (board != null) board.StopSkillDemo();
         }
 
         void StopSkillDemo()
         {
-            StopFrogDemo();
+            StopLandingDemo();
             if (demoRoutine != null) StopCoroutine(demoRoutine);
             demoRoutine = null;
             demoSquare = null;
