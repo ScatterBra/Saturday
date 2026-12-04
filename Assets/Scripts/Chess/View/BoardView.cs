@@ -970,6 +970,48 @@ namespace SaturdayGame.Chess.View
 
         /// <summary>棋盘上的蛋糕：借一枚外观是 cake 的假棋子来显示（PieceArt 里 cake 的图和模型）。</summary>
         PieceView cakeView;
+        /// <summary>蛋糕现在停在哪（原地蹦跳以这里为准；逻辑上的位置可能已经变了、还没演到）。</summary>
+        Vector3 cakeRest;
+        /// <summary>掉下来、跳走、被吃、跑掉的动画正在演：这时不原地蹦跳。</summary>
+        bool cakeAnimating;
+        float cakeIdleTime;
+
+        /// <summary>原地蹦一下要多少秒（在空中 + 落地压扁）。</summary>
+        const float CakeHopPeriod = 0.75f;
+        /// <summary>原地蹦多高。</summary>
+        const float CakeHopHeight = 0.22f;
+        /// <summary>一次蹦跳里有多少时间在空中（剩下的是落地压扁）。</summary>
+        const float CakeHopAir = 0.62f;
+
+        /// <summary>每帧调：蛋糕没在演别的动画时，就在原地蹦蹦跳跳（跳起来拉长一点，落地压扁一下）。</summary>
+        public void UpdateCakeIdle()
+        {
+            if (cakeView == null || cakeView.Root == null || cakeAnimating) return;
+            cakeIdleTime += Time.deltaTime;
+            float u = (cakeIdleTime % CakeHopPeriod) / CakeHopPeriod;
+            float height = 0f, stretch = 0f;
+            if (u < CakeHopAir)
+            {
+                float k = u / CakeHopAir;
+                height = CakeHopHeight * 4f * k * (1f - k);
+                stretch = 0.08f * Mathf.Sin(k * Mathf.PI);
+            }
+            else
+                stretch = -0.16f * Mathf.Sin((u - CakeHopAir) / (1f - CakeHopAir) * Mathf.PI);
+            cakeView.SetPosition(cakeRest + Vector3.up * height);
+            cakeView.Root.transform.localScale = new Vector3(1f - stretch * 0.5f, 1f + stretch, 1f - stretch * 0.5f);
+        }
+
+        /// <summary>蛋糕落在 position 上停好：以后原地蹦跳以这里为准，从落地压扁开始重新数。</summary>
+        void CakeLanded(Vector3 position)
+        {
+            cakeRest = position;
+            cakeIdleTime = 0f;
+            cakeAnimating = false;
+            if (cakeView == null) return;
+            cakeView.SetPosition(position);
+            cakeView.Root.transform.localScale = Vector3.one;
+        }
 
         PieceView CreateCakeView(Coord at)
         {
@@ -978,6 +1020,8 @@ namespace SaturdayGame.Chess.View
             view.Root.name = "Cake";
             view.Refresh(fake, Stage3);
             view.SetPosition(PiecePosition(at));
+            cakeRest = PiecePosition(at);
+            cakeIdleTime = 0f;
             return view;
         }
 
@@ -985,6 +1029,7 @@ namespace SaturdayGame.Chess.View
         {
             if (cakeView != null) cakeView.Destroy();
             cakeView = null;
+            cakeAnimating = false;
         }
 
         /// <summary>蛋糕的显示跟棋盘对齐（新开一局、整体同步时）。</summary>
@@ -996,8 +1041,7 @@ namespace SaturdayGame.Chess.View
                 return;
             }
             if (cakeView == null) cakeView = CreateCakeView(board.Cake.Value);
-            cakeView.Root.transform.localScale = Vector3.one;
-            cakeView.SetPosition(PiecePosition(board.Cake.Value));
+            CakeLanded(PiecePosition(board.Cake.Value));
         }
 
         /// <summary>蛋糕从天上掉到 at，落地弹一下。</summary>
@@ -1005,6 +1049,7 @@ namespace SaturdayGame.Chess.View
         {
             DestroyCake();
             cakeView = CreateCakeView(at);
+            cakeAnimating = true;
             var end = PiecePosition(at);
             var start = end + Vector3.up * 6f;
             for (float t = 0; t < 1f; t += Time.deltaTime / duration)
@@ -1019,27 +1064,46 @@ namespace SaturdayGame.Chess.View
                 cakeView.Root.transform.localScale = new Vector3(1f + squash, 1f - squash, 1f + squash);
                 yield return null;
             }
-            cakeView.Root.transform.localScale = Vector3.one;
+            CakeLanded(end);
         }
 
-        /// <summary>蛋糕自己跳到隔壁格子。</summary>
+        /// <summary>蛋糕自己跳到隔壁格子：先蹲一下，跳起来拉长，落地压扁弹回。</summary>
         public IEnumerator AnimateCakeMove(Coord to, float duration)
         {
             if (cakeView == null) cakeView = CreateCakeView(to);
-            var start = cakeView.Root.transform.localPosition;
+            cakeAnimating = true;
+            var start = cakeRest;
             var end = PiecePosition(to);
+            var t0 = cakeView.Root.transform;
+            for (float t = 0; t < 1f; t += Time.deltaTime / (duration * 0.25f))
+            {
+                float squash = Mathf.Sin(t * Mathf.PI * 0.5f) * 0.18f;
+                cakeView.SetPosition(start);
+                t0.localScale = new Vector3(1f + squash * 0.5f, 1f - squash, 1f + squash * 0.5f);
+                yield return null;
+            }
             for (float t = 0; t < 1f; t += Time.deltaTime / duration)
             {
                 cakeView.SetPosition(Vector3.Lerp(start, end, t) + Vector3.up * (0.6f * 4f * t * (1f - t)));
+                float stretch = 0.12f * Mathf.Sin(t * Mathf.PI);
+                t0.localScale = new Vector3(1f - stretch * 0.5f, 1f + stretch, 1f - stretch * 0.5f);
                 yield return null;
             }
             cakeView.SetPosition(end);
+            for (float t = 0; t < 1f; t += Time.deltaTime / (duration * 0.35f))
+            {
+                float squash = Mathf.Sin(t * Mathf.PI) * 0.18f;
+                t0.localScale = new Vector3(1f + squash * 0.5f, 1f - squash, 1f + squash * 0.5f);
+                yield return null;
+            }
+            CakeLanded(end);
         }
 
         /// <summary>蛋糕被吃掉：缩没了。</summary>
         public IEnumerator AnimateCakeTaken(float duration)
         {
             if (cakeView == null) yield break;
+            cakeAnimating = true;
             for (float t = 0; t < 1f; t += Time.deltaTime / duration)
             {
                 cakeView.Root.transform.localScale = Vector3.one * (1f - t);
@@ -1052,7 +1116,8 @@ namespace SaturdayGame.Chess.View
         public IEnumerator AnimateCakeEscape(float duration)
         {
             if (cakeView == null) yield break;
-            var start = cakeView.Root.transform.localPosition;
+            cakeAnimating = true;
+            var start = cakeRest;
             var outward = new Vector3(start.x, 0f, start.z);
             outward = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.right;
             var end = start + outward * 6f;

@@ -137,8 +137,10 @@ namespace SaturdayGame.Chess
         int enemyMark;
         bool playerActing;
         bool gateAnnounced;
-        int beamReadyTurn;
-        int dragonReadyTurn;
+        /// <summary>象 / 马各自的技能冷却：棋子 Id → 第几回合（FullMove）起又能放。没记的就是随时能放。</summary>
+        readonly Dictionary<int, int> skillReadyTurn = new Dictionary<int, int>();
+        /// <summary>正在放的常驻技能是哪枚棋子放的（雷暴为 null），放出去后给它记冷却。</summary>
+        int? usingCaster;
         IceLanceRule plannedFriendSkill;
         int telegraphTurn = -1;
 
@@ -369,23 +371,50 @@ namespace SaturdayGame.Chess
 
         // ---------- 第三阶段：技能栏 ----------
 
-        /// <summary>常驻技能还要等几回合才能用（0 = 可以用）。雷暴没有冷却，看积累条。</summary>
-        public int Cooldown(Stage3Skill skill)
+        /// <summary>
+        /// 这枚象 / 马的技能还要等几回合才能放（0 = 可以放）。每枚棋子各算各的：一个象放了光束，另一个象不受影响。
+        /// 雷暴没有冷却，看积累条。
+        /// </summary>
+        public int Cooldown(Stage3Skill skill, Piece caster)
         {
-            switch (skill)
-            {
-                case Stage3Skill.Beam: return Math.Max(0, beamReadyTurn - Board.FullMove);
-                case Stage3Skill.Dragon: return Math.Max(0, dragonReadyTurn - Board.FullMove);
-                default: return 0;
-            }
+            if (caster == null || skill == Stage3Skill.Thunder) return 0;
+            return skillReadyTurn.TryGetValue(caster.Id, out int ready) ? Math.Max(0, ready - Board.FullMove) : 0;
         }
 
-        /// <summary>现在（自己的回合）能不能放这个常驻技能：冷却好了、有能放的棋子和目标；雷暴还要积累条满。</summary>
+        /// <summary>
+        /// 现在（自己的回合）能不能放这个常驻技能。光束 / 火龙：有任何一枚象 / 马冷却好了、有目标就行；雷暴：积累条满了、有目标。
+        /// </summary>
         public bool CanUseSkill(Stage3Skill skill)
         {
-            if (!InStage3 || Phase != GamePhase.PlayerTurn || Cooldown(skill) != 0) return false;
+            if (skill == Stage3Skill.Thunder) return SkillAvailable(skill);
+            foreach (var piece in Board.PiecesOf(PlayerSide))
+                if (CanUseSkill(skill, piece)) return true;
+            return false;
+        }
+
+        /// <summary>不看冷却：现在是不是自己的回合、（雷暴）积累条满没满、有没有能放的目标（ctx.Caster 限定哪枚棋子）。</summary>
+        bool SkillAvailable(Stage3Skill skill)
+        {
+            if (!InStage3 || Phase != GamePhase.PlayerTurn) return false;
             if (skill == Stage3Skill.Thunder && ThunderCharge < ThunderMax) return false;
             return CreateSkill(skill).IsAvailable(ctx);
+        }
+
+        /// <summary>
+        /// 这枚象 / 马现在为什么放不了技能（给头顶变灰的图标显示），能放时返回 null。
+        /// 冻住了、还在冷却、射程里没有目标（马：两格内没有敌方兵马象；象：四条斜线都没路）。只在自己的回合里算得准。
+        /// </summary>
+        public string SkillUnavailableReason(Piece caster)
+        {
+            var skill = PieceSkill(caster);
+            if (skill == null || CanUseSkill(skill.Value, caster)) return null;
+            if (caster.IsFrozen) return "Frozen";
+            int wait = Cooldown(skill.Value, caster);
+            if (wait > 0) return wait == 1 ? "Ready next turn" : $"Ready in {wait} turns";
+            if (Phase != GamePhase.PlayerTurn) return null;
+            return skill == Stage3Skill.Dragon
+                ? $"No enemy pawn, knight or bishop within {DragonKnightRule.Reach} squares"
+                : "No diagonal to fire along";
         }
 
         /// <summary>棋子身上绑的第三阶段技能：象 → 光束，马 → 火龙；别的棋子没有。</summary>
@@ -401,21 +430,25 @@ namespace SaturdayGame.Chess
         public bool CanUseSkill(Stage3Skill skill, Piece caster)
         {
             if (caster == null) return CanUseSkill(skill);
-            if (caster.Side != PlayerSide || !caster.OnBoard || PieceSkill(caster) != skill) return false;
+            if (caster.Side != PlayerSide || !caster.OnBoard || PieceSkill(caster) != skill || Cooldown(skill, caster) != 0) return false;
             ctx.Caster = caster.Id;
-            try { return CanUseSkill(skill); }
+            try { return SkillAvailable(skill); }
             finally { ctx.Caster = null; }
         }
 
         /// <summary>
         /// 放常驻技能。可能要点选目标；放出去就结束这一回合，点选时跳过就当没放。
-        /// caster：点的是哪枚棋子身上的技能（象、马），给了就不用再选棋子。
+        /// caster：点的是哪枚棋子身上的技能（象、马）。光束 / 火龙没给时用第一枚能放的（冷却是按棋子记的，得知道是谁放的）。
         /// </summary>
         public void UseSkill(Stage3Skill skill, Piece caster = null)
         {
             if (!CanUseSkill(skill, caster)) throw new InvalidOperationException($"{skill} is not ready");
+            if (caster == null && skill != Stage3Skill.Thunder)
+                foreach (var piece in Board.PiecesOf(PlayerSide))
+                    if (CanUseSkill(skill, piece)) { caster = piece; break; }
             var rule = CreateSkill(skill);
             usingSkill = skill;
+            usingCaster = caster?.Id;
             ctx.Caster = caster?.Id;
             events.Add(GameEvent.RuleActivated(rule));
             StartActivation(rule);
@@ -506,13 +539,19 @@ namespace SaturdayGame.Chess
             if (usingSkill.HasValue)
             {
                 var skill = usingSkill.Value;
+                var caster = usingCaster;
                 usingSkill = null;
+                usingCaster = null;
                 if (acted)
                 {
                     switch (skill)
                     {
-                        case Stage3Skill.Beam: beamReadyTurn = Board.FullMove + settings.BeamCooldown + 1; break;
-                        case Stage3Skill.Dragon: dragonReadyTurn = Board.FullMove + settings.DragonCooldown + 1; break;
+                        case Stage3Skill.Beam:
+                            if (caster.HasValue) skillReadyTurn[caster.Value] = Board.FullMove + settings.BeamCooldown + 1;
+                            break;
+                        case Stage3Skill.Dragon:
+                            if (caster.HasValue) skillReadyTurn[caster.Value] = Board.FullMove + settings.DragonCooldown + 1;
+                            break;
                         default:
                             // 放完雷暴积累条清零，雷暴自己打死的不算（重新开始攒）
                             thunderCharge = 0;
@@ -851,7 +890,7 @@ namespace SaturdayGame.Chess
             usingCard = null;
             usingCardOffers = null;
             usingCardDisabled = null;
-            beamReadyTurn = dragonReadyTurn = 0;
+            skillReadyTurn.Clear();
             events.Add(GameEvent.StageStarted(2));
             events.Add(GameEvent.BoardRebuilt());
             // 城堡、守卫的提示直接显示在屏幕上；象和马有技能用闪光提示，这里不再说

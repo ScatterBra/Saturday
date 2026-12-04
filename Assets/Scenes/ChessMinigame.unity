@@ -403,6 +403,9 @@ MonoBehaviour:
   thunderEffectScale: 0.5
   thunderBlastEffect: {fileID: 1329845292236604, guid: 9bba9cf244c53c5439505dfc96fdd11c, type: 3}
   thunderBlastScale: 0.5
+  dragonFlame: {fileID: 1634767862067424, guid: 007c57e2df8e9b144b99f471b84f3d56, type: 3}
+  dragonFlameScale: 1
+  dragonRise: 1
   beamEffect: {fileID: 1314945738539566, guid: 32c9fd11a72259d45aa26ae41c34c5aa, type: 3}
   beamEffectScale: 0.35
   beamEffectTravel: 0.6
@@ -1698,6 +1701,11 @@ MonoBehaviour:
     - {fileID: 8300000, guid: d2f4c2c1382af2d4e930aafbb4cc3446, type: 3}
     volume: 1
     pitchJitter: 0
+  cakeHop:
+    clips:
+    - {fileID: 8300000, guid: a56447cead7801e4fb6b47b40a4a9aef, type: 3}
+    volume: 0.8
+    pitchJitter: 0.08
   tutorialShow:
     clips:
     - {fileID: 8300000, guid: 159927a131ea34c46b2c827b74739260, type: 3}

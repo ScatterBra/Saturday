@@ -141,6 +141,8 @@ namespace SaturdayGame.Chess.View
             public Image Glow;
             public float Phase;
             public int PieceId;
+            /// <summary>平时图标下面的小字，和鼠标停上去时换成的小字（变灰的图标写为什么放不了）。</summary>
+            public string BaseDetail, HoverDetail;
         }
         static readonly Color SkillGlowColor = new Color(1f, 0.18f, 0.12f);
         /// <summary>红色呼吸光一呼一吸多少秒。</summary>
@@ -159,6 +161,8 @@ namespace SaturdayGame.Chess.View
             public string Word;
             /// <summary>图标下面的小字（可以为空）。</summary>
             public string Detail;
+            /// <summary>鼠标停在图标上时换成的小字（例如变灰的技能为什么放不了）；为空就不换。</summary>
+            public string HoverDetail;
             public bool Interactable;
             /// <summary>正在选这个技能的目标。</summary>
             public bool Active;
@@ -576,7 +580,9 @@ namespace SaturdayGame.Chess.View
                 w.Icon.rectTransform.localScale = Vector3.one * (hasIcon && info.Active ? 1.12f : 1f);
                 w.Word.text = hasIcon ? "" : info.Word;
                 w.Word.color = info.Interactable ? Color.white : new Color(1f, 1f, 1f, 0.45f);
-                w.Detail.text = info.Detail ?? "";
+                w.BaseDetail = info.Detail ?? "";
+                w.HoverDetail = info.HoverDetail;
+                w.Detail.text = PointerOver(w) && !string.IsNullOrEmpty(w.HoverDetail) ? w.HoverDetail : w.BaseDetail;
                 w.Button.interactable = info.Interactable;
                 var buttonColor = info.Active ? new Color(1f, 0.82f, 0.3f, 0.98f)
                     : info.Interactable ? new Color(0.85f, 0.5f, 0.12f, 0.95f) : new Color(0.25f, 0.22f, 0.2f, 0.8f);
@@ -586,6 +592,13 @@ namespace SaturdayGame.Chess.View
                 w.Glow.enabled = info.Interactable && !info.Active;
                 w.Root.gameObject.SetActive(true);
             }
+        }
+
+        /// <summary>鼠标在不在这个技能图标上（HUD 是 Screen Space Overlay，不用相机）。</summary>
+        static bool PointerOver(PieceSkillWidget w)
+        {
+            var mouse = Mouse.current;
+            return mouse != null && RectTransformUtility.RectangleContainsScreenPoint((RectTransform)w.Button.transform, mouse.position.ReadValue(), null);
         }
 
         static Sprite glowRing;
@@ -792,13 +805,14 @@ namespace SaturdayGame.Chess.View
         /// </summary>
         void BuildSkillBar(RectTransform root)
         {
-            const float width = 330f, step = 70f;
+            // 雷暴卡（2026-12-04 放大到约 1.5 倍，原来 330 × 68 太小看不清）
+            const float width = 500f, step = 104f;
             var bar = Rect(root, "Skill Bar", Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(16, 16), new Vector2(width, step));
             skillBar = bar.gameObject;
             float y = 0;
             thunderButton = SkillButton(bar, "Thunder", y, width, () => SkillClicked?.Invoke(Stage3Skill.Thunder), out thunderTitle, out thunderDetail);
             // 积累条：按钮底部一条细长的进度
-            var track = Panel((RectTransform)thunderButton.transform, "Track", new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 6), new Vector2(-24, 8), new Color(0, 0, 0, 0.45f));
+            var track = Panel((RectTransform)thunderButton.transform, "Track", new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 10), new Vector2(-36, 12), new Color(0, 0, 0, 0.45f));
             track.GetComponent<Image>().raycastTarget = false;
             thunderFill = Panel(track, "Fill", Vector2.zero, new Vector2(0, 1), new Vector2(0, 0.5f), Vector2.zero, Vector2.zero, new Color(0.55f, 0.75f, 1f));
             thunderFill.GetComponent<Image>().raycastTarget = false;
@@ -855,11 +869,11 @@ namespace SaturdayGame.Chess.View
 
         Button SkillButton(RectTransform parent, string name, float y, float width, Action onClick, out Text title, out Text detail)
         {
-            var rt = Panel(parent, name, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, y), new Vector2(width, 68), new Color(0.3f, 0.24f, 0.2f, 0.92f));
+            var rt = Panel(parent, name, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, y), new Vector2(width, 104), new Color(0.3f, 0.24f, 0.2f, 0.92f));
             var button = rt.gameObject.AddComponent<Button>();
             button.onClick.AddListener(() => onClick());
-            title = Label(rt, "Title", "", 22, FontStyle.Bold, TextAnchor.UpperLeft, new Vector2(12, -4), new Vector2(-20, 28));
-            detail = Label(rt, "Detail", "", 16, FontStyle.Normal, TextAnchor.UpperLeft, new Vector2(12, -30), new Vector2(-20, 22));
+            title = Label(rt, "Title", "", 34, FontStyle.Bold, TextAnchor.UpperLeft, new Vector2(18, -6), new Vector2(-30, 42));
+            detail = Label(rt, "Detail", "", 24, FontStyle.Normal, TextAnchor.UpperLeft, new Vector2(18, -48), new Vector2(-30, 32));
             title.color = Color.white;
             title.horizontalOverflow = detail.horizontalOverflow = HorizontalWrapMode.Overflow;
             return button;

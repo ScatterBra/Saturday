@@ -533,19 +533,22 @@ namespace SaturdayGame.Chess.Tests
                 game.SkipOffers();
             }
             int turn = game.Board.FullMove;
+            var bishop = game.Board.PiecesOf(game.PlayerSide).First(p => game.CanUseSkill(Stage3Skill.Beam, p));
 
-            game.UseSkill(Stage3Skill.Beam);
-            while (game.Phase == GamePhase.ChoosingTarget && game.PendingTarget.Options.Count > 0 && game.PendingTarget.Affected == null)
-                game.ResolveTarget(game.PendingTarget.Options[0]);
+            game.UseSkill(Stage3Skill.Beam, bishop);
             game.ResolveTarget(null);
             Assert.AreEqual(GamePhase.PlayerTurn, game.Phase, "skipped: still your turn");
-            Assert.AreEqual(0, game.Cooldown(Stage3Skill.Beam));
+            Assert.AreEqual(0, game.Cooldown(Stage3Skill.Beam, bishop));
 
-            game.UseSkill(Stage3Skill.Beam);
+            game.UseSkill(Stage3Skill.Beam, bishop);
             while (game.Phase == GamePhase.ChoosingTarget) game.ResolveTarget(game.PendingTarget.Options[0]);
             Assert.AreNotEqual(Side.White, game.Board.SideToMove, "the beam used up the turn");
-            Assert.Greater(game.Cooldown(Stage3Skill.Beam), 0);
-            Assert.AreEqual(turn + game.Settings.BeamCooldown + 1 - game.Board.FullMove, game.Cooldown(Stage3Skill.Beam));
+            Assert.Greater(game.Cooldown(Stage3Skill.Beam, bishop), 0);
+            Assert.AreEqual(turn + game.Settings.BeamCooldown + 1 - game.Board.FullMove, game.Cooldown(Stage3Skill.Beam, bishop));
+            StringAssert.StartsWith("Ready", game.SkillUnavailableReason(bishop), "a cooling bishop says when it's ready");
+            // 冷却按棋子算：另一个象不受影响
+            foreach (var other in game.Board.PiecesOf(game.PlayerSide).Where(p => p.Type == PieceType.Bishop && p.Id != bishop.Id))
+                Assert.AreEqual(0, game.Cooldown(Stage3Skill.Beam, other), "the other bishop isn't cooling down");
         }
 
         [Test]

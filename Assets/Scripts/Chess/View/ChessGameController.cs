@@ -436,6 +436,7 @@ namespace SaturdayGame.Chess.View
             if (UpdateQuitDialog()) return;
             UpdateOrbit();
             board.UpdatePickFrames(PickHover());
+            board.UpdateCakeIdle();
             // 规则书举着（或鼠标在规则书上点了）的时候，棋盘不响应
             UpdateSkillReady();
             if (UpdateRuleBook()) return;
@@ -798,11 +799,9 @@ namespace SaturdayGame.Chess.View
             {
                 if (castingPiece != null && game.Phase == GamePhase.ChoosingTarget) AddSkillButton(castingPiece, true);
                 else if (game.Phase == GamePhase.PlayerTurn)
-                    foreach (int id in skillReady)
-                    {
-                        var piece = game.Board.GetPiece(id);
-                        if (piece != null && piece.OnBoard) AddSkillButton(piece, false);
-                    }
+                    // 自己所有的象 / 马头顶都有图标：能放的亮着、有红光；放不了的变灰、点不了，鼠标停上去写原因
+                    foreach (var piece in game.Board.PiecesOf(game.PlayerSide))
+                        if (piece.OnBoard && ChessGame.PieceSkill(piece) != null) AddSkillButton(piece, false);
             }
             if (skillButtons.Count == 0) hud.HidePieceSkill();
             else hud.ShowPieceSkills(skillButtons);
@@ -814,6 +813,14 @@ namespace SaturdayGame.Chess.View
             if (skill == null || !board.TryGetPieceTop(piece.Id, out var top)) return;
             var screen = boardCamera.WorldToScreenPoint(top);
             if (screen.z <= 0f) return;
+            bool ready = active || skillReady.Contains(piece.Id);
+            string reason = null;
+            if (!ready && !skillBlockedReason.TryGetValue(piece.Id, out reason))
+            {
+                // 每枚棋子只在名单变了之后算一次（要试着建一遍技能、找目标，不每帧算）
+                reason = game.SkillUnavailableReason(piece) ?? "Not ready";
+                skillBlockedReason[piece.Id] = reason;
+            }
             skillButtons.Add(new ChessHud.PieceSkillInfo
             {
                 PieceId = piece.Id,
@@ -821,8 +828,9 @@ namespace SaturdayGame.Chess.View
                 Icon = desk == null ? null : skill == Stage3Skill.Beam ? desk.beamIcon : desk.dragonIcon,
                 Word = skill == Stage3Skill.Beam ? "Beam" : "Dragon",
                 // 小字只给正在放的、和选中的那一枚，满屏都是字会乱
-                Detail = active ? "Click to cancel" : piece == selected ? "Takes your turn" : "",
-                Interactable = true,
+                Detail = active ? "Click to cancel" : ready && piece == selected ? "Takes your turn" : "",
+                HoverDetail = ready ? null : reason,
+                Interactable = ready,
                 Active = active,
             });
         }
@@ -1126,6 +1134,7 @@ namespace SaturdayGame.Chess.View
                         yield return board.AnimateCakeDrop(e.To, 0.6f);
                         break;
                     case GameEventType.CakeMoved:
+                        PlaySound(s => s.cakeHop);
                         yield return board.AnimateCakeMove(e.To, effectDuration * 1.2f);
                         break;
                     case GameEventType.CakeTaken:
@@ -1133,6 +1142,7 @@ namespace SaturdayGame.Chess.View
                         yield return board.AnimateCakeTaken(effectDuration);
                         break;
                     case GameEventType.CakeEscaped:
+                        PlaySound(s => s.cakeHop);
                         yield return board.AnimateCakeEscape(effectDuration * 2f);
                         break;
                     case GameEventType.SteppedBack:
@@ -1421,8 +1431,10 @@ namespace SaturdayGame.Chess.View
             if (toSelect != null && toSelect.OnBoard && toSelect.Side == game.PlayerSide && game.Phase == GamePhase.PlayerTurn) Select(toSelect);
         }
 
-        /// <summary>现在身上绕着萤火虫的棋子（能放技能的象 / 马）。</summary>
+        /// <summary>现在能放技能的象 / 马（头顶图标亮着、有红光）。</summary>
         readonly HashSet<int> skillReady = new HashSet<int>();
+        /// <summary>放不了技能的象 / 马为什么放不了（变灰的图标上鼠标停着时显示）；RecomputeSkillReady 时清掉重算。</summary>
+        readonly Dictionary<int, string> skillBlockedReason = new Dictionary<int, string>();
 
         /// <summary>
         /// 重新算哪些象 / 马能放技能（冷却好了、有目标）。只在玩家回合、没在演出时算得准，
@@ -1431,6 +1443,7 @@ namespace SaturdayGame.Chess.View
         void RecomputeSkillReady()
         {
             skillReady.Clear();
+            skillBlockedReason.Clear();
             if (game.InStage3 && game.Phase == GamePhase.PlayerTurn && !busy)
                 foreach (var piece in game.Board.PiecesOf(game.PlayerSide))
                 {
@@ -1448,7 +1461,9 @@ namespace SaturdayGame.Chess.View
             {
                 var p = game.Board.GetPiece(id);
                 var skill = ChessGame.PieceSkill(p);
-                return over || p == null || !p.OnBoard || p.IsFrozen || skill == null || game.Cooldown(skill.Value) > 0;
+                bool gone = over || p == null || !p.OnBoard || p.IsFrozen || skill == null || game.Cooldown(skill.Value, p) > 0;
+                if (gone) skillBlockedReason.Remove(id); // 刚放完、刚冻住：原因重新算
+                return gone;
             });
         }
 
