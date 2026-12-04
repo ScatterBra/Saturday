@@ -741,7 +741,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &671928566
 Transform:
   m_ObjectHideFlags: 0
@@ -1554,6 +1554,10 @@ MonoBehaviour:
   stage12Skybox: {fileID: 2100000, guid: 6e721f1050c5cc44593883192038cab8, type: 2}
   stage3RoomBrightness: 0.2
   stage3RoomTint: {r: 0.38, g: 0.42, b: 0.55, a: 0.5}
+  stage3DirectionalIntensity: 0.5
+  stage3DirectionalColor: {r: 0.72, g: 0.8, b: 1, a: 1}
+  lightningIntensity: 3
+  lightningInterval: {x: 6, y: 14}
   aiThinkTime: 0.6
   moveDuration: 0.25
   effectDuration: 0.35
@@ -1674,9 +1678,17 @@ MonoBehaviour:
     volume: 1
     pitchJitter: 0
   thunder:
-    clips: []
+    clips:
+    - {fileID: 8300000, guid: 407f720504435824583e27236ba962ad, type: 3}
+    - {fileID: 8300000, guid: ade388f0721141b43bac67a72211b467, type: 3}
     volume: 1
-    pitchJitter: 0
+    pitchJitter: 0.05
+  stormThunder:
+    clips:
+    - {fileID: 8300000, guid: 407f720504435824583e27236ba962ad, type: 3}
+    - {fileID: 8300000, guid: ade388f0721141b43bac67a72211b467, type: 3}
+    volume: 0.7
+    pitchJitter: 0.05
   iceLance:
     clips:
     - {fileID: 8300000, guid: 5f5baf38b719d1442beb6c46cac0b392, type: 3}
@@ -2476,7 +2488,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &2125248119
 Transform:
   m_ObjectHideFlags: 0

@@ -49,6 +49,8 @@ namespace SaturdayGame.Chess.View
         public Sfx beam = new Sfx();
         [Tooltip("第三阶段：雷暴大招")]
         public Sfx thunder = new Sfx();
+        [Tooltip("第三阶段：天上偶尔打闪电（平行光闪一下）时的雷声，和闪电同时播")]
+        public Sfx stormThunder = new Sfx { pitchJitter = 0.05f };
         [Tooltip("第三阶段：王后的冰枪飞出去（每根各播一次）")]
         public Sfx iceLance = new Sfx { pitchJitter = 0.08f };
         [Tooltip("第三阶段：冰冻到期，插在棋子上的冰枪碎掉（同时碎好几根也只播一次）")]

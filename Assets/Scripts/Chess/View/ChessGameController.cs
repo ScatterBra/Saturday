@@ -93,6 +93,14 @@ namespace SaturdayGame.Chess.View
         [Range(0f, 1f)] public float stage3RoomBrightness = 0.2f;
         [Tooltip("第三阶段房间的色调（天空盒的 Tint，默认灰 = 0.5；偏蓝显得冷）")]
         public Color stage3RoomTint = new Color(0.38f, 0.42f, 0.55f, 0.5f);
+        [Tooltip("第三阶段平行光的亮度（第一、二阶段用场景里设的亮度；0 = 第三阶段关掉平行光）")]
+        public float stage3DirectionalIntensity = 0.5f;
+        [Tooltip("第三阶段平行光的颜色（风暴夜里偏冷的光）")]
+        public Color stage3DirectionalColor = new Color(0.72f, 0.8f, 1f);
+        [Tooltip("第三阶段偶尔打闪电：平行光一下子亮到多少")]
+        public float lightningIntensity = 3f;
+        [Tooltip("第三阶段两次闪电之间隔几秒（在这两个数之间随机）")]
+        public Vector2 lightningInterval = new Vector2(6f, 14f);
         public float aiThinkTime = 0.6f;
         public float moveDuration = 0.25f;
         public float effectDuration = 0.35f;
@@ -433,6 +441,7 @@ namespace SaturdayGame.Chess.View
         void Update()
         {
             if (game == null) return;
+            UpdateLightning();
             if (UpdateQuitDialog()) return;
             UpdateOrbit();
             board.UpdatePickFrames(PickHover());
@@ -1565,7 +1574,7 @@ namespace SaturdayGame.Chess.View
                 }
         }
 
-        /// <summary>第一、二阶段只亮平行光；第三阶段平行光关掉，只亮聚光灯。</summary>
+        /// <summary>第一、二阶段只亮平行光；第三阶段聚光灯亮，平行光调暗、变冷色，偶尔闪电。</summary>
         void ApplyStageLighting(bool stage3) => BlendStageLighting(stage3 ? 1f : 0f);
 
         // ---------- 天空 ----------
@@ -1640,17 +1649,22 @@ namespace SaturdayGame.Chess.View
             }
         }
 
-        /// <summary>灯光在两个阶段之间过渡（开场过场里天慢慢变暗）：0 = 只亮平行光，1 = 只亮聚光灯。</summary>
+        /// <summary>
+        /// 灯光在两个阶段之间过渡（开场过场里天慢慢变暗）：0 = 第一、二阶段（平行光照常、聚光灯关），
+        /// 1 = 第三阶段（聚光灯亮，平行光暗到 stage3DirectionalIntensity、变成冷色，偶尔闪电，见 UpdateLightning）。
+        /// </summary>
         void BlendStageLighting(float t)
         {
             t = Mathf.Clamp01(t);
+            stageLightBlend = t;
             ApplySky(t);
             foreach (var light in directionalLights)
             {
                 if (light == null) continue;
                 float full = BaseIntensity(light);
-                light.intensity = full * (1f - t);
-                light.enabled = t < 1f;
+                light.intensity = Mathf.Lerp(full, stage3DirectionalIntensity, t);
+                light.color = Color.Lerp(BaseColor(light), stage3DirectionalColor, t);
+                light.enabled = light.intensity > 0f;
             }
             foreach (var light in spotLights)
             {
@@ -1673,6 +1687,73 @@ namespace SaturdayGame.Chess.View
         }
 
         readonly Dictionary<Light, float> baseIntensities = new Dictionary<Light, float>();
+
+        /// <summary>灯在场景里设的颜色（第一次碰到时记下来）。</summary>
+        Color BaseColor(Light light)
+        {
+            if (!baseColors.TryGetValue(light, out var value))
+            {
+                value = light.color;
+                baseColors[light] = value;
+            }
+            return value;
+        }
+
+        readonly Dictionary<Light, Color> baseColors = new Dictionary<Light, Color>();
+
+        /// <summary>现在灯光过渡到哪了（0 = 第一、二阶段，1 = 第三阶段）。只有完全是第三阶段时才打闪电。</summary>
+        float stageLightBlend;
+        float nextLightning = -1f, lightningStart = -1f;
+        /// <summary>一次闪电（两下闪 + 拖一点尾巴）多长。</summary>
+        const float LightningDuration = 0.6f;
+
+        /// <summary>
+        /// 第三阶段每隔 lightningInterval 秒（随机）打一次闪电：平行光猛地亮到 lightningIntensity，闪两下再慢慢暗回去，同时打一声雷（stormThunder）。
+        /// 不是第三阶段（或过场还在过渡）时什么都不做。
+        /// </summary>
+        void UpdateLightning()
+        {
+            if (stageLightBlend < 1f || directionalLights.Count == 0)
+            {
+                nextLightning = -1f;
+                lightningStart = -1f;
+                return;
+            }
+            float now = Time.time;
+            if (nextLightning < 0f) nextLightning = now + Random.Range(lightningInterval.x, lightningInterval.y);
+            if (lightningStart < 0f && now >= nextLightning)
+            {
+                lightningStart = now;
+                PlaySound(s => s.stormThunder);
+            }
+            float flash = 0f;
+            if (lightningStart >= 0f)
+            {
+                float t = now - lightningStart;
+                if (t >= LightningDuration)
+                {
+                    lightningStart = -1f;
+                    nextLightning = now + Random.Range(lightningInterval.x, lightningInterval.y);
+                }
+                else flash = LightningFlash(t);
+            }
+            float intensity = Mathf.Lerp(stage3DirectionalIntensity, lightningIntensity, flash);
+            foreach (var light in directionalLights)
+            {
+                if (light == null) continue;
+                light.intensity = intensity;
+                light.enabled = intensity > 0f;
+            }
+        }
+
+        /// <summary>闪电的亮度曲线（0–1）：一下很亮的闪，停一瞬，再闪一下，然后拖着尾巴暗下去。</summary>
+        static float LightningFlash(float t)
+        {
+            float first = Mathf.Exp(-Mathf.Pow((t - 0.04f) / 0.035f, 2f));
+            float second = 0.85f * Mathf.Exp(-Mathf.Pow((t - 0.2f) / 0.045f, 2f));
+            float tail = t > 0.2f ? 0.85f * Mathf.Exp(-(t - 0.2f) / 0.12f) : 0f;
+            return Mathf.Clamp01(Mathf.Max(first, Mathf.Max(second, tail)));
+        }
 
         /// <summary>
         /// 第三阶段的开场过场（Stage3Cutscene）：演完或跳过后棋盘摆成第三阶段的样子，镜头回到第三阶段的视角。
