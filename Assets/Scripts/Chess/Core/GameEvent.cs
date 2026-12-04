@@ -64,6 +64,8 @@ namespace SaturdayGame.Chess
         PieceSpoke,
         /// <summary>把规则书举到镜头前给玩家看（第三阶段开始时强制看一下新规则），玩家放回去之后才继续。</summary>
         ShowRuleBook,
+        /// <summary>第三阶段玩家按了 Reset：棋子重新吹散、岩浆重新随机，表现层重建地形、同步棋子。</summary>
+        Stage3Reset,
     }
 
     /// <summary>规则卡是在什么情况下弹出的。</summary>
@@ -161,6 +163,8 @@ namespace SaturdayGame.Chess
         public static GameEvent Storm() => new GameEvent { Type = GameEventType.Storm };
 
         public static GameEvent BoardRebuilt() => new GameEvent { Type = GameEventType.BoardRebuilt };
+
+        public static GameEvent Stage3Reset() => new GameEvent { Type = GameEventType.Stage3Reset };
 
 
         public static GameEvent KnockedBack(Piece piece, Coord from, Coord to, Piece attacker) =>

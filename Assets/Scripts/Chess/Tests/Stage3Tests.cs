@@ -174,6 +174,36 @@ namespace SaturdayGame.Chess.Tests
             Assert.AreEqual(new GameSettings().LavaSquares, Enumerable.Range(0, 64).Count(i => game.Board.IsLava(Coord.FromIndex(i))));
         }
 
+        [Test]
+        public void Reset_RescattersTheSamePieces_AndNewLava_StillYourTurn()
+        {
+            var game = Stage3Game(5);
+            while (game.Phase == GamePhase.ChoosingRule) game.SkipOffers();
+            game.DrainEvents();
+            var before = game.Board.AllPieces.Where(p => p.OnBoard).Select(p => p.Id).OrderBy(id => id).ToList();
+            game.Board.SetLava(FirstFree(game.Board)); // 玩的过程中多出来的岩浆
+            Assert.IsTrue(game.CanResetStage3);
+            game.ResetStage3();
+            var events = game.DrainEvents();
+            Assert.IsTrue(events.Any(e => e.Type == GameEventType.Stage3Reset));
+            var after = game.Board.AllPieces.Where(p => p.OnBoard).Select(p => p.Id).OrderBy(id => id).ToList();
+            CollectionAssert.AreEqual(before, after, "the same pieces, only moved");
+            Assert.AreEqual(new GameSettings().LavaSquares, Enumerable.Range(0, 64).Count(i => game.Board.IsLava(Coord.FromIndex(i))), "lava added during play is cleared");
+            foreach (var p in game.Board.AllPieces.Where(p => p.OnBoard)) Assert.IsFalse(game.Board.IsLava(p.Pos), $"{p} on lava");
+            Assert.AreEqual(GamePhase.PlayerTurn, game.Phase);
+            Assert.AreEqual(game.PlayerSide, game.Board.SideToMove);
+        }
+
+        static Coord FirstFree(Board board)
+        {
+            for (int i = 0; i < 64; i++)
+            {
+                var c = Coord.FromIndex(i);
+                if (board.PieceAt(c) == null && !board.IsLava(c)) return c;
+            }
+            throw new InvalidOperationException();
+        }
+
         // ---------- 走法 ----------
 
         [Test]

@@ -900,6 +900,23 @@ namespace SaturdayGame.Chess
             events.Add(GameEvent.ShowRuleBook());
         }
 
+        /// <summary>第三阶段玩家回合可以按 Reset（卡死时用）。</summary>
+        public bool CanResetStage3 => InStage3 && Phase == GamePhase.PlayerTurn;
+
+        /// <summary>
+        /// 第三阶段卡死时重来：场上现有的棋子重新吹散，岩浆重新随机（布局里固定的岩浆、高度回到一开始）。
+        /// 棋子的冻结、湿身、技能冷却、雷暴积累都保留；王后预告的冰枪作废（下个朋友回合重新预告）。还是玩家的回合。
+        /// </summary>
+        public void ResetStage3()
+        {
+            if (!CanResetStage3) throw new InvalidOperationException($"Cannot reset during {Phase}");
+            Board.ResetStage3Terrain(settings.Layout ?? Stage3Layout.Default);
+            Board.Scatter(Rng, settings.LavaSquares);
+            plannedFriendSkill = null;
+            passesInARow = 0;
+            events.Add(GameEvent.Stage3Reset());
+        }
+
         /// <summary>
         /// 王后的技能：到了放技能的前一回合先选好目标格子、标在棋盘上；下一个朋友回合真正放出去。
         /// 预告时没有目标（例如玩家的棋子都冻住了）就跳过这一次。

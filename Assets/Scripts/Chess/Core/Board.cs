@@ -212,6 +212,13 @@ namespace SaturdayGame.Chess
             SideToMove = rescuer;
         }
 
+        /// <summary>第三阶段卡死时重来：岩浆、高度回到布局一开始的样子（城堡、轮到谁都不动），之后再 Scatter。</summary>
+        public void ResetStage3Terrain(Stage3Layout layout)
+        {
+            Array.Copy(layout.Lava, lava, 64);
+            Array.Copy(layout.Heights, height, 64);
+        }
+
         /// <summary>
         /// 风暴把双方在场上的棋子吹散，再随机撒 lavaCount 格岩浆。棋子的种类、外观、冻结都保留。
         /// - 朋友的国王和王后躲进城堡（按顺序占城堡格）。王后在第二阶段被吃了也照样出现：她逃进了城堡。

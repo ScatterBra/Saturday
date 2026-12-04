@@ -212,6 +212,8 @@ namespace SaturdayGame.Chess.View
             hud.LostPieceClicked += id => ResolvePiece(id);
             hud.SkillClicked += UseSkill;
             hud.PieceSkillClicked += OnPieceSkillClicked;
+            hud.ResetClicked += ResetStage3;
+            hud.QuitClicked += NewGame;
             hud.PlayAgainClicked += NewGame;
             hud.BackClicked += () => MinigameSession.Finish(game.Winner == game.PlayerSide ? "won" : game.Winner == null ? "draw" : "lost");
             if (desk != null) ruleBookFocus = RuleBookFocus.Attach(desk.ruleBook, boardCamera, desk.ruleBookOutline);
@@ -765,6 +767,15 @@ namespace SaturdayGame.Chess.View
             if (busy || !game.CanUseSkill(skill)) return;
             Deselect();
             game.UseSkill(skill);
+            StartCoroutine(PlayEvents(game.DrainEvents()));
+        }
+
+        /// <summary>第三阶段卡死时：场上的棋子、岩浆重新撒一遍，还是玩家的回合。</summary>
+        public void ResetStage3()
+        {
+            if (busy || !game.CanResetStage3) return;
+            Deselect();
+            game.ResetStage3();
             StartCoroutine(PlayEvents(game.DrainEvents()));
         }
 
@@ -1367,6 +1378,34 @@ namespace SaturdayGame.Chess.View
                         }
                         hud.SetStorm(0);
                         break;
+                    case GameEventType.Stage3Reset:
+                    {
+                        // 沙尘快速卷起盖住棋盘，底下换好地形和棋子，再散开
+                        const float cover = 0.35f;
+                        PlaySound(s => s.cameraChange);
+                        for (float t = 0; t < 1f; t += Time.deltaTime / cover)
+                        {
+                            hud.SetStorm(t);
+                            yield return null;
+                        }
+                        hud.SetStorm(1);
+                        lastMove = null;
+                        selected = null;
+                        previewSquare = null;
+                        preview = null;
+                        board.SetWarnings(null);
+                        board.RebuildTerrain();
+                        board.SyncAll();
+                        board.Highlight(null, null, null, null);
+                        yield return new WaitForSeconds(0.15f);
+                        for (float t = 1f; t > 0f; t -= Time.deltaTime / cover)
+                        {
+                            hud.SetStorm(t);
+                            yield return null;
+                        }
+                        hud.SetStorm(0);
+                        break;
+                    }
                     case GameEventType.OpponentSkill:
                         board.SetWarnings(null);
                         board.Highlight(null, null, null, lastMove);
@@ -1495,7 +1534,7 @@ namespace SaturdayGame.Chess.View
                 Interactable = thunderReady,
                 Glow = thunderReady,
             };
-            hud.SetSkillBar(true, thunder, charge, max);
+            hud.SetSkillBar(true, thunder, charge, max, game.CanResetStage3 && !busy);
             board.SetCloudCharged(charge >= max);
         }
 

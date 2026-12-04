@@ -48,6 +48,10 @@ namespace SaturdayGame.Chess.View
         /// <summary>第三阶段：点了棋子头顶弹出的技能图标。</summary>
         /// <summary>点了某枚棋子头顶的技能图标（参数是棋子编号）。</summary>
         public event Action<int> PieceSkillClicked;
+        /// <summary>第三阶段：点了雷暴卡上面的 Reset（卡死时把棋子、岩浆重新撒一遍）。</summary>
+        public event Action ResetClicked;
+        /// <summary>第三阶段：点了左上角的 Quit 并确认（回到整局游戏的开头）。</summary>
+        public event Action QuitClicked;
 
         /// <summary>技能栏上一个按钮的样子。</summary>
         public struct SkillSlot
@@ -128,6 +132,8 @@ namespace SaturdayGame.Chess.View
         GameObject skillBar;
         Button thunderButton;
         Text thunderTitle, thunderDetail;
+        Button resetButton;
+        GameObject stage3Buttons;
         // 棋子头顶的技能图标
         /// <summary>头顶技能按钮：每枚能放技能的棋子一个，用完的收起来留着下次用。</summary>
         sealed class PieceSkillWidget
@@ -352,9 +358,9 @@ namespace SaturdayGame.Chess.View
             quitDialogRoot = layer.gameObject;
             var dim = Panel(layer, "Dim", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0.55f));
             var box = Panel(dim, "Box", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 260), Paper);
-            Label(box, "Text", "Quit the game?", 34, FontStyle.Bold, TextAnchor.MiddleCenter, new Vector2(0, -30), new Vector2(-60, 110));
+            dialogText = Label(box, "Text", "Quit the game?", 34, FontStyle.Bold, TextAnchor.MiddleCenter, new Vector2(0, -30), new Vector2(-60, 110));
             var buttonRow = Rect(box, "Buttons", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 36), new Vector2(560, 64));
-            Button(buttonRow, "Quit", "Quit", new Vector2(0.5f, 0.5f), new Vector2(-140, 0), new Vector2(240, 64), QuitGame);
+            dialogConfirmLabel = Button(buttonRow, "Quit", "Quit", new Vector2(0.5f, 0.5f), new Vector2(-140, 0), new Vector2(240, 64), ConfirmDialog).GetComponentInChildren<Text>();
             Button(buttonRow, "Cancel", "Keep playing", new Vector2(0.5f, 0.5f), new Vector2(140, 0), new Vector2(240, 64), HideQuitDialog);
             quitDialogRoot.SetActive(false);
         }
@@ -372,6 +378,7 @@ namespace SaturdayGame.Chess.View
             HideTutorial();
             ShowSkip(false);
             skillBar.SetActive(false);
+            stage3Buttons.SetActive(false);
             HidePieceSkill();
             gameOverRoot.SetActive(false);
         }
@@ -531,10 +538,13 @@ namespace SaturdayGame.Chess.View
             thunderButton.transform.localScale = Vector3.one * (1f + 0.04f * k);
         }
 
-        public void SetSkillBar(bool visible, SkillSlot thunder, int charge, int max)
+        public void SetSkillBar(bool visible, SkillSlot thunder, int charge, int max, bool canReset = false)
         {
             skillBar.SetActive(visible);
+            stage3Buttons.SetActive(visible);
             if (!visible) return;
+            resetButton.interactable = canReset;
+            resetButton.GetComponent<Image>().color = canReset ? new Color(0.3f, 0.24f, 0.2f, 0.92f) : new Color(0.25f, 0.22f, 0.2f, 0.6f);
             Apply(thunderButton, thunderTitle, thunderDetail, thunder);
             thunderGlow = thunder.Glow;
             if (!thunderGlow) thunderButton.transform.localScale = Vector3.one;
@@ -722,6 +732,8 @@ namespace SaturdayGame.Chess.View
         static bool quitDialogOpen;
         static int quitDialogClosedFrame = -1;
         float timeScaleBeforeQuitDialog = 1f;
+        Text dialogText, dialogConfirmLabel;
+        Action dialogConfirm;
 
         public bool QuitDialogOpen => quitDialogOpen;
 
@@ -729,9 +741,17 @@ namespace SaturdayGame.Chess.View
         public static bool QuitDialogBlocking => quitDialogOpen || Time.frameCount == quitDialogClosedFrame;
 
         /// <summary>弹出退出确认框，游戏暂停（时间和声音都停）。</summary>
-        public void ShowQuitDialog()
+        public void ShowQuitDialog() => ShowConfirm("Quit the game?", "Quit", QuitGame);
+
+        /// <summary>
+        /// 同一个确认框换上别的文字和确认动作（Reset、Quit 用）。点确认先关框、恢复暂停，再执行 onConfirm；点 Keep playing 或按 Esc 什么都不做。
+        /// </summary>
+        public void ShowConfirm(string text, string confirmLabel, Action onConfirm)
         {
             if (quitDialogOpen) return;
+            dialogText.text = text;
+            dialogConfirmLabel.text = confirmLabel;
+            dialogConfirm = onConfirm;
             quitDialogOpen = true;
             HideTooltip();
             timeScaleBeforeQuitDialog = Time.timeScale;
@@ -748,6 +768,14 @@ namespace SaturdayGame.Chess.View
             Time.timeScale = timeScaleBeforeQuitDialog;
             AudioListener.pause = false;
             quitDialogRoot.SetActive(false);
+        }
+
+        void ConfirmDialog()
+        {
+            var action = dialogConfirm;
+            dialogConfirm = null;
+            HideQuitDialog();
+            action?.Invoke();
         }
 
         static void QuitGame()
@@ -831,6 +859,26 @@ namespace SaturdayGame.Chess.View
             thunderFill = Panel(track, "Fill", Vector2.zero, new Vector2(0, 1), new Vector2(0, 0.5f), Vector2.zero, Vector2.zero, new Color(0.55f, 0.75f, 1f));
             thunderFill.GetComponent<Image>().raycastTarget = false;
             skillBar.SetActive(false);
+
+            // 左上角：Reset（卡死时把场上棋子和岩浆重新撒一遍）和 Quit（从头开始），都先弹确认框
+            const float buttonW = 200f, buttonH = 72f;
+            var corner = Rect(root, "Stage3 Buttons", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -16), new Vector2(buttonW * 2 + 12, buttonH));
+            stage3Buttons = corner.gameObject;
+            resetButton = CornerButton(corner, "Reset", 0f, new Vector2(buttonW, buttonH),
+                () => ShowConfirm("Reset the board?\n<size=26>Pieces and lava get scattered again.</size>", "Reset", () => ResetClicked?.Invoke()));
+            CornerButton(corner, "Quit", buttonW + 12, new Vector2(buttonW, buttonH),
+                () => ShowConfirm("Quit and start over?\n<size=26>The game goes back to the very beginning.</size>", "Quit", () => QuitClicked?.Invoke()));
+            stage3Buttons.SetActive(false);
+        }
+
+        Button CornerButton(RectTransform parent, string text, float x, Vector2 size, Action onClick)
+        {
+            var rt = Panel(parent, text, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(x, 0), size, new Color(0.3f, 0.24f, 0.2f, 0.92f));
+            var button = rt.gameObject.AddComponent<Button>();
+            button.onClick.AddListener(() => onClick());
+            var label = Label(rt, "Label", text, 36, FontStyle.Bold, TextAnchor.MiddleCenter, Vector2.zero, Vector2.zero, true);
+            label.color = Color.white;
+            return button;
         }
 
         /// <summary>棋子头顶的技能图标挂在这一层下面（按钮用到时才建，见 CreatePieceSkill）。</summary>
