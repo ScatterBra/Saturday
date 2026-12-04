@@ -442,6 +442,7 @@ namespace SaturdayGame.Chess.View
             UpdatePieceSkillButton();
             // 演出开始了、或者不在选目标了：技能预览马上停
             if (demoSquare.HasValue && (busy || game.Phase != GamePhase.ChoosingTarget)) StopSkillDemo();
+            if (frogDemoRoutine != null && (busy || game.Phase != GamePhase.PlayerTurn || selected == null)) StopFrogDemo();
             if (busy) return;
             if (game.Phase == GamePhase.OpponentTurn)
             {
@@ -844,6 +845,7 @@ namespace SaturdayGame.Chess.View
 
         void Select(Piece piece)
         {
+            StopFrogDemo();
             selected = piece;
             selectedMoves = game.MovesFor(piece);
             previewSquare = null;
@@ -857,6 +859,7 @@ namespace SaturdayGame.Chess.View
 
         void Deselect()
         {
+            StopFrogDemo();
             selected = null;
             selectedMoves.Clear();
             previewSquare = null;
@@ -879,6 +882,7 @@ namespace SaturdayGame.Chess.View
 
             previewSquare = hovered;
             preview = null;
+            StopFrogDemo();
             if (selected == null) return; // 选中的棋子已经没了（例如开了新局），只清掉记录
             if (hovered.HasValue)
             {
@@ -890,6 +894,9 @@ namespace SaturdayGame.Chess.View
                 bool frogAte = result.Captured != null && mover.Skin == FireHydrantRule.Frog;
                 var options = result.CastleTaken || frogAte ? new List<HydrantSpray.Result>() : FireHydrantRule.EffectCandidates(next, mover);
                 if (options.Count > 0) preview = options[Random.Range(0, options.Count)];
+                // 青蛙：除了箭头，再用幽灵循环演一遍：青蛙跳过去，舌头把猎物拖过来吃掉
+                if (preview.HasValue && mover.Skin == FireHydrantRule.Frog)
+                    frogDemoRoutine = StartCoroutine(FrogDemoLoop(mover.Id, preview.Value.Piece.Id, hovered.Value));
             }
             // 箭头颜色：消防栓喷水是蓝的，青蛙舌头是绿的（会掉进岩浆时 BoardView 画成红的）
             var arrow = selected.Skin == FireHydrantRule.Hydrant ? new Color(0.25f, 0.6f, 1f) : new Color(0.35f, 0.8f, 0.3f);
@@ -952,42 +959,66 @@ namespace SaturdayGame.Chess.View
         Coroutine demoRoutine;
 
         /// <summary>
-        /// 第三阶段点了象 / 马的技能、在选目标时：鼠标停在哪个能选的格子上，就在那里循环演一遍技能
+        /// 选技能目标时（第三阶段象的光束、马的火龙；第一、二阶段的 Dragon 卡也算）：鼠标停在哪个能选的格子上，就在那里循环演一遍技能
         /// （半透明的光束沿这条斜线冲过去；马变成龙、目标溶解掉），不用真的放就能看到效果。鼠标移开或点下去就停。
         /// </summary>
         void UpdateSkillDemo(Vector2 mousePosition)
         {
             var request = game.Phase == GamePhase.ChoosingTarget ? game.PendingTarget : null;
-            var skill = castingPiece != null ? ChessGame.PieceSkill(castingPiece) : null;
             Coord? hovered = null;
-            if (request != null && !request.IsPieceRequest && request.Origin.HasValue && skill.HasValue && game.InStage3
+            if (request != null && !request.IsPieceRequest && request.Origin.HasValue && request.Demo != null
                 && board.TryGetPointedCoord(boardCamera.ScreenPointToRay(mousePosition), out var c) && request.Options.Contains(c))
                 hovered = c;
             if (hovered == demoSquare) return;
             StopSkillDemo();
             demoSquare = hovered;
-            if (hovered.HasValue) demoRoutine = StartCoroutine(SkillDemoLoop(skill.Value, request.Origin.Value, hovered.Value, castingPiece.Id));
+            var caster = hovered.HasValue ? game.Board.PieceAt(request.Origin.Value) : null;
+            if (caster != null) demoRoutine = StartCoroutine(SkillDemoLoop(request.Demo, request.Origin.Value, hovered.Value, caster.Id));
         }
 
-        IEnumerator SkillDemoLoop(Stage3Skill skill, Coord origin, Coord target, int casterId)
+        IEnumerator SkillDemoLoop(string demo, Coord origin, Coord target, int casterId)
         {
             while (true)
             {
-                if (skill == Stage3Skill.Beam)
+                if (demo == Demos.Beam)
                 {
                     var line = BishopBeamSkill.LineThrough(game.Board, origin, target);
                     if (line.Count == 0) yield break;
                     yield return board.DemoBeam(origin, line[line.Count - 1]);
                 }
-                else if (skill == Stage3Skill.Dragon)
+                else if (demo == Demos.Dragon)
                     yield return board.DemoDragon(casterId, target);
                 else yield break;
                 yield return new WaitForSeconds(skillDemoPause);
             }
         }
 
+        Coroutine frogDemoRoutine;
+
+        /// <summary>
+        /// 青蛙走棋预览：鼠标停在落点上时，用半透明的幽灵反复演：青蛙跳到落点，猎物被舌头拖过来、缩小消失。
+        /// 吃撑倒下不演（留给玩家真走的时候看）。
+        /// </summary>
+        IEnumerator FrogDemoLoop(int frogId, int victimId, Coord landing)
+        {
+            while (true)
+            {
+                yield return board.DemoFrog(frogId, victimId, landing, Mathf.Max(0.4f, moveDuration * 2f), effectDuration, effectDuration * 0.6f);
+                yield return new WaitForSeconds(skillDemoPause);
+            }
+        }
+
+        void StopFrogDemo()
+        {
+            if (frogDemoRoutine == null) return;
+            StopCoroutine(frogDemoRoutine);
+            frogDemoRoutine = null;
+            if (board != null) board.StopSkillDemo();
+        }
+
         void StopSkillDemo()
         {
+            StopFrogDemo();
             if (demoRoutine != null) StopCoroutine(demoRoutine);
             demoRoutine = null;
             demoSquare = null;
@@ -1191,6 +1222,18 @@ namespace SaturdayGame.Chess.View
                         }
                         // 雷暴劈到的已经跟着爆炸一起消失了
                         if (thunderVanished.Remove(e.PieceId)) break;
+                        // 第三阶段马放火龙：马升空喷火，火喷到时目标溶解，再落地（第一、二阶段棋子是平的，升空喷火很怪，照常烧掉）
+                        var burner = e.Text == "burned" && e.SourcePieceId >= 0 && game.InStage3 ? game.Board.GetPiece(e.SourcePieceId) : null;
+                        if (burner != null && burner.Type == PieceType.Knight && burner.OnBoard)
+                        {
+                            int victimId = e.PieceId;
+                            yield return board.AnimateDragonAttack(burner.Id, victimId, e.To, () =>
+                            {
+                                PlaySound(s => s.burn);
+                                return board.AnimateCapture(victimId, true, effectDuration);
+                            });
+                            break;
+                        }
                         bool burned = e.Text == "burned" || e.Text == "lava";
                         if (burned) PlaySound(s => s.burn);
                         yield return board.AnimateCapture(e.PieceId, burned, effectDuration);

@@ -120,6 +120,12 @@ namespace SaturdayGame.Chess.View
         public GameObject thunderBlastEffect;
         [Tooltip("雷暴爆炸特效的整体缩放")]
         public float thunderBlastScale = 0.5f;
+        [Tooltip("马放火龙时喷的火（例如 ParticlePack 的 FlameThrower）：马先垂直升空，朝目标喷火，再落地。留空就不升空、不喷火，目标直接被烧掉")]
+        public GameObject dragonFlame;
+        [Tooltip("喷火特效的长短倍数：1 = 火正好喷到目标身上")]
+        public float dragonFlameScale = 1f;
+        [Tooltip("马升空多高（世界单位）")]
+        public float dragonRise = 1f;
         [Tooltip("象的光束：沿斜线一路裂开的特效（例如 ParticlePack 的 EarthShatter），留空就用一根发光的细条")]
         public GameObject beamEffect;
         [Tooltip("光束特效的整体缩放")]

@@ -370,6 +370,13 @@ MonoBehaviour:
   hydrantSprayFps: 12.5
   hydrantSprayHeight: 0.35
   hydrantSprayOffset: 0.3
+  raisedTopTextures:
+  - {fileID: 2800000, guid: a31e3f2abcc5cd54581b3b5803dfe7ee, type: 3}
+  - {fileID: 2800000, guid: b0a01d3ec713e56468c7b8ae5452f2cc, type: 3}
+  - {fileID: 2800000, guid: cb912f53dce704f4994661677da3c498, type: 3}
+  raisedTopBrightness: 1.4
+  stage3BlackOutlineColor: {r: 0.9, g: 0.88, b: 0.82, a: 1}
+  stage3BlackOutlineWidth: 0.025
   raisedSideTextures:
   - {fileID: 2800000, guid: bc180d087ceeefc4fab1767c71860c79, type: 3}
   - {fileID: 2800000, guid: 02e920faa9c132c4cb69f54a5f46cc4d, type: 3}
@@ -380,8 +387,8 @@ MonoBehaviour:
   castleGateSeconds: 0.8
   treeEffect: {fileID: 1025285306637258, guid: d8f0099df63275647a8bcf646df1ca00, type: 3}
   treeEffectScale: 0.4
-  beamIcon: {fileID: 0}
-  dragonIcon: {fileID: 0}
+  beamIcon: {fileID: 21300000, guid: 62f4361097b976743a344da1c6c966a8, type: 3}
+  dragonIcon: {fileID: 21300000, guid: 1576016cf53d0614a83e8cb31e0845ee, type: 3}
   iceLance: {fileID: 1820680284854294, guid: 1a1c02facd51d87458dcaa3a761e2c03, type: 3}
   iceLanceLength: 0.9
   iceLanceFlight: 0.45
@@ -396,9 +403,6 @@ MonoBehaviour:
   thunderEffectScale: 0.5
   thunderBlastEffect: {fileID: 1329845292236604, guid: 9bba9cf244c53c5439505dfc96fdd11c, type: 3}
   thunderBlastScale: 0.5
-  skillReadyGlowColor: {r: 0.3, g: 0.65, b: 1, a: 1}
-  skillReadyGlowSize: 1
-  skillReadyGlowPeriod: 1.6
   beamEffect: {fileID: 1314945738539566, guid: 32c9fd11a72259d45aa26ae41c34c5aa, type: 3}
   beamEffectScale: 0.35
   beamEffectTravel: 0.6
@@ -1259,6 +1263,133 @@ Light:
   m_LightUnit: 1
   m_LuxAtDistance: 1
   m_EnableSpotReflector: 1
+--- !u!1 &1145761324
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1145761325}
+  - component: {fileID: 1145761327}
+  - component: {fileID: 1145761326}
+  m_Layer: 0
+  m_Name: Lighting Top
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1145761325
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1145761324}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0.7071068, y: -0, z: -0, w: 0.7071068}
+  m_LocalPosition: {x: 0, y: 9, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1185032823}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1145761326
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1145761324}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.UniversalAdditionalLightData
+  m_UsePipelineSettings: 1
+  m_AdditionalLightsShadowResolutionTier: 2
+  m_CustomShadowLayers: 0
+  m_LightCookieSize: {x: 1, y: 1}
+  m_LightCookieOffset: {x: 0, y: 0}
+  m_SoftShadowQuality: 0
+  m_RenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_ShadowRenderingLayersMask:
+    serializedVersion: 0
+    m_Bits: 1
+  m_Version: 4
+  m_LightLayerMask: 1
+  m_ShadowLayerMask: 1
+  m_RenderingLayers: 1
+  m_ShadowRenderingLayers: 1
+--- !u!108 &1145761327
+Light:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1145761324}
+  m_Enabled: 1
+  serializedVersion: 13
+  m_Type: 0
+  m_Color: {r: 0.78, g: 0.85, b: 1, a: 1}
+  m_Intensity: 60
+  m_Range: 15
+  m_SpotAngle: 75
+  m_InnerSpotAngle: 45
+  m_CookieSize2D: {x: 0.5, y: 0.5}
+  m_Shadows:
+    m_Type: 2
+    m_Resolution: -1
+    m_CustomResolution: -1
+    m_Strength: 0.6
+    m_Bias: 0.05
+    m_NormalBias: 0.4
+    m_NearPlane: 0.2
+    m_CullingMatrixOverride:
+      e00: 1
+      e01: 0
+      e02: 0
+      e03: 0
+      e10: 0
+      e11: 1
+      e12: 0
+      e13: 0
+      e20: 0
+      e21: 0
+      e22: 1
+      e23: 0
+      e30: 0
+      e31: 0
+      e32: 0
+      e33: 1
+    m_UseCullingMatrixOverride: 0
+  m_Cookie: {fileID: 0}
+  m_DrawHalo: 0
+  m_Flare: {fileID: 0}
+  m_RenderMode: 0
+  m_CullingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_RenderingLayerMask: 1
+  m_Lightmapping: 4
+  m_LightShadowCasterMode: 0
+  m_AreaSize: {x: 1, y: 1}
+  m_BounceIntensity: 1
+  m_ColorTemperature: 6570
+  m_UseColorTemperature: 0
+  m_BoundingSphereOverride: {x: 0, y: 0, z: 0, w: 0}
+  m_UseBoundingSphereOverride: 0
+  m_UseViewFrustumForShadowCasterCull: 1
+  m_ForceVisible: 0
+  m_ShapeRadius: 0.025
+  m_ShadowAngle: 0
+  m_LightUnit: 1
+  m_LuxAtDistance: 1
+  m_EnableSpotReflector: 1
 --- !u!1 &1148352143
 GameObject:
   m_ObjectHideFlags: 0
@@ -1440,6 +1571,7 @@ MonoBehaviour:
   returnToFrontDuration: 0.4
   tooltipDelay: 0.2
   autoContinueDialogue: 0
+  skillDemoPause: 0.6
 --- !u!4 &1185032823
 Transform:
   m_ObjectHideFlags: 0
@@ -1455,6 +1587,7 @@ Transform:
   m_Children:
   - {fileID: 613667110}
   - {fileID: 671928566}
+  - {fileID: 1145761325}
   - {fileID: 2125248119}
   - {fileID: 61612498}
   - {fileID: 836847434}
@@ -2068,8 +2201,8 @@ Light:
   m_Enabled: 1
   serializedVersion: 13
   m_Type: 1
-  m_Color: {r: 0.85423994, g: 0.8938014, b: 0.94716984, a: 1}
-  m_Intensity: 1
+  m_Color: {r: 1, g: 0.98962265, b: 0.7509434, a: 1}
+  m_Intensity: 1.1
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208

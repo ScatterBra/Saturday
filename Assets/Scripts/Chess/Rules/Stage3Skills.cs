@@ -51,6 +51,7 @@ namespace SaturdayGame.Chess
                 AllowSkip = true,
                 Affected = c => LineThrough(ctx.Board, bishop.Pos, c),
                 Origin = bishop.Pos,
+                Demo = Demos.Beam,
             };
             yield return pickLine;
             if (!pickLine.Result.HasValue) yield break;

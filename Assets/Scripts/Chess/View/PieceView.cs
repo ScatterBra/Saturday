@@ -359,6 +359,45 @@ namespace SaturdayGame.Chess.View
             if (sprite != null) sprite.color = new Color(sprite.color.r, sprite.color.g, sprite.color.b, 0.55f);
         }
 
+        static readonly int GhostMainTexId = Shader.PropertyToID("_MainTex");
+        static readonly int GhostBaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly int GhostAlphaId = Shader.PropertyToID("_Alpha");
+
+        /// <summary>
+        /// 整枚棋子（贴图或模型）换成半透明的幽灵材质（模型的贴图、颜色照抄），用来演“还没发生的事”。
+        /// 小字、描边直接收起来。新建的材质放进 created，由调用的一方用完删掉。
+        /// </summary>
+        public void MakeTranslucent(Material ghost, float alpha, List<Material> created)
+        {
+            foreach (var renderer in Root.GetComponentsInChildren<Renderer>())
+            {
+                if (renderer.GetComponent<TextMesh>() != null || renderer.name == OutlineName)
+                {
+                    renderer.enabled = false;
+                    continue;
+                }
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var originals = renderer.sharedMaterials;
+                var replaced = new Material[originals.Length];
+                for (int i = 0; i < originals.Length; i++)
+                {
+                    var material = new Material(ghost);
+                    var original = originals[i];
+                    if (original != null && !(renderer is SpriteRenderer))
+                    {
+                        var texture = original.HasProperty("_BaseMap") ? original.GetTexture("_BaseMap") : original.mainTexture;
+                        if (texture != null) material.SetTexture(GhostMainTexId, texture);
+                        if (original.HasProperty(GhostBaseColorId)) material.SetColor(GhostBaseColorId, original.GetColor(GhostBaseColorId));
+                        else if (original.HasProperty("_Color")) material.SetColor(GhostBaseColorId, original.color);
+                    }
+                    material.SetFloat(GhostAlphaId, alpha);
+                    replaced[i] = material;
+                    created.Add(material);
+                }
+                renderer.sharedMaterials = replaced;
+            }
+        }
+
         /// <summary>现在用 3D 模型显示。</summary>
         public bool HasModel => model != null;
 

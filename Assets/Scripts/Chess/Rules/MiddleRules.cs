@@ -76,6 +76,7 @@ namespace SaturdayGame.Chess
                 Options = victims.ConvertAll(v => v.Pos),
                 AllowSkip = ctx.Board.Stage3,
                 Origin = dragon.Pos,
+                Demo = Demos.Dragon,
             };
             yield return pickVictim;
             if (!pickVictim.Result.HasValue) yield break;

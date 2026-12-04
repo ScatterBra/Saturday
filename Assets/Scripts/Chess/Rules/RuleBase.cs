@@ -96,7 +96,20 @@ namespace SaturdayGame.Chess
         /// </summary>
         public Coord? Origin;
 
+        /// <summary>
+        /// 鼠标停在可选格子上时循环演一遍的技能预览（表现层按这个名字演）：Demos.Beam = 光束沿斜线冲过去，
+        /// Demos.Dragon = 目标溶解。为 null 时不演。Origin 是放技能的棋子。
+        /// </summary>
+        public string Demo;
+
         public bool IsPieceRequest => PieceOptions != null;
+    }
+
+    /// <summary>TargetRequest.Demo 的取值。</summary>
+    public static class Demos
+    {
+        public const string Beam = "beam";
+        public const string Dragon = "dragon";
     }
 
     /// <summary>

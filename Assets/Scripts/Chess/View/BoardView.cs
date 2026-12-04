@@ -115,6 +115,8 @@ namespace SaturdayGame.Chess.View
         readonly float explosionEffectScale = 0.5f, rainEffectScale = 1f, rainDuration = 2.5f, thunderEffectScale = 0.5f;
         readonly Color beamColor = new Color(2.5f, 2.2f, 0.9f);
         readonly GameObject beamEffect;
+        readonly GameObject dragonFlame;
+        readonly float dragonFlameScale = 1f, dragonRise = 1f;
         readonly GameObject iceLancePrefab;
         readonly float iceLanceLength = 0.9f, iceLanceFlight = 0.45f, iceLanceDepth = 0.2f, iceBurstScale = 0.12f;
         /// <summary>插在冻住的棋子身上的冰枪（挂在棋子下面，跟着棋子走），解冻、被吃时拿掉。</summary>
@@ -210,6 +212,9 @@ namespace SaturdayGame.Chess.View
                 thunderBlastScale = desk.thunderBlastScale;
                 beamColor = desk.beamColor;
                 beamEffect = desk.beamEffect;
+                dragonFlame = desk.dragonFlame;
+                dragonFlameScale = desk.dragonFlameScale;
+                dragonRise = desk.dragonRise;
                 beamEffectScale = desk.beamEffectScale;
                 beamEffectTravel = desk.beamEffectTravel;
                 factory.WetTint = desk.wetTint;
@@ -1591,6 +1596,58 @@ namespace SaturdayGame.Chess.View
             ViewUtil.Destroy(beam);
         }
 
+        /// <summary>FlameThrower 特效缩放为 1 时火大约喷多远（速度 8 × 寿命 1.25 ≈ 10，取 8 让火头刚好扫到目标）。</summary>
+        const float DragonFlameReachAtScale1 = 8f;
+
+        /// <summary>
+        /// 马放火龙：先垂直升空，朝目标喷火（dragonFlame 特效），火喷到时目标开始被烧掉（whileBurning，例如溶解），
+        /// 烧完停火、落回原位。没有喷火特效时只烧，不升空。
+        /// </summary>
+        public IEnumerator AnimateDragonAttack(int knightId, int victimId, Coord target, System.Func<IEnumerator> whileBurning)
+        {
+            if (dragonFlame == null || !pieces.TryGetValue(knightId, out var view))
+            {
+                if (whileBurning != null) yield return whileBurning();
+                yield break;
+            }
+            var start = view.Root.transform.localPosition;
+            var high = start + Vector3.up * dragonRise;
+            // 升空
+            const float rise = 0.35f, land = 0.3f;
+            for (float t = 0; t < 1f; t += Time.deltaTime / rise)
+            {
+                view.Root.transform.localPosition = Vector3.Lerp(start, high, Mathf.SmoothStep(0f, 1f, t));
+                yield return null;
+            }
+            view.Root.transform.localPosition = high;
+
+            // 从马的上半身朝目标的身体中间喷
+            var mouth = PieceBounds(view).center + Vector3.up * 0.1f;
+            var aim = pieces.TryGetValue(victimId, out var victimView) ? PieceBounds(victimView).center
+                : root.TransformPoint(PiecePosition(target) + Vector3.up * 0.4f);
+            var dir = aim - mouth;
+            float distance = Mathf.Max(0.5f, dir.magnitude);
+            float scale = dragonFlameScale * distance / DragonFlameReachAtScale1 / Mathf.Max(1e-4f, root.lossyScale.x);
+            var fx = ParticleFx.Spawn(dragonFlame, root, root.InverseTransformPoint(mouth), scale);
+            fx.name = "Dragon Flame";
+            fx.transform.rotation = Quaternion.LookRotation(dir.normalized);
+            yield return new WaitForSeconds(0.35f);
+            if (whileBurning != null) yield return whileBurning();
+            // 停火（已经喷出去的火自己烧完），落地
+            if (fx != null)
+            {
+                foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true)) ps.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+                Object.Destroy(fx, 2.5f);
+            }
+            for (float t = 0; t < 1f; t += Time.deltaTime / land)
+            {
+                if (view.Root == null) yield break;
+                view.Root.transform.localPosition = Vector3.Lerp(high, start, t * t);
+                yield return null;
+            }
+            if (view.Root != null) view.Root.transform.localPosition = start;
+        }
+
         // ---------- 技能预览（选目标时鼠标停在格子上，循环演一遍） ----------
 
         readonly List<GameObject> demoFx = new List<GameObject>();
@@ -1723,6 +1780,87 @@ namespace SaturdayGame.Chess.View
             }
         }
 
+        /// <summary>幽灵预览有多透明。</summary>
+        const float GhostAlpha = 0.5f;
+        /// <summary>幽灵青蛙跳过去时跳多高。</summary>
+        const float FrogHopHeight = 0.8f;
+
+        static Material ghostMaterial;
+        readonly List<PieceView> demoGhosts = new List<PieceView>();
+        readonly List<Material> demoGhostMaterials = new List<Material>();
+
+        /// <summary>在 at 上摆一枚 piece 的半透明幽灵（一份拷贝，不改真的棋子）。幽灵材质没找到时返回 null。</summary>
+        PieceView DemoGhost(Piece piece, Coord at, string name)
+        {
+            if (ghostMaterial == null)
+            {
+                var shader = Resources.Load<Shader>("PieceGhost");
+                if (shader == null) return null;
+                ghostMaterial = new Material(shader) { name = "Piece Ghost" };
+            }
+            var copy = piece.Clone();
+            copy.Pos = at;
+            var view = new PieceView(factory, pieceRoot, copy);
+            view.Root.name = name;
+            view.Refresh(copy, Stage3);
+            view.SetPosition(PiecePosition(at));
+            view.MakeTranslucent(ghostMaterial, GhostAlpha, demoGhostMaterials);
+            demoGhosts.Add(view);
+            return view;
+        }
+
+        void RemoveDemoGhosts()
+        {
+            foreach (var view in demoGhosts) if (view != null) view.Destroy();
+            demoGhosts.Clear();
+            foreach (var material in demoGhostMaterials) if (material != null) ViewUtil.Destroy(material);
+            demoGhostMaterials.Clear();
+        }
+
+        /// <summary>
+        /// 青蛙走棋预览（真的棋子都不动，全用半透明的幽灵演）：幽灵青蛙从原地跳到落点，
+        /// 幽灵猎物被舌头拖到青蛙脚下、缩小消失。青蛙吃撑倒下不演，留给玩家真走的时候看。演完停一下，幽灵都收掉。
+        /// </summary>
+        public IEnumerator DemoFrog(int frogId, int victimId, Coord landing, float hopDuration, float pullDuration, float shrinkDuration)
+        {
+            var frog = board != null ? board.GetPiece(frogId) : null;
+            var prey = board != null ? board.GetPiece(victimId) : null;
+            if (frog == null || prey == null || !frog.OnBoard || !prey.OnBoard) yield break;
+
+            var frogGhost = DemoGhost(frog, frog.Pos, "Skill Demo Frog");
+            if (frogGhost == null) yield break;
+            var start = PiecePosition(frog.Pos);
+            var end = PiecePosition(landing);
+            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, hopDuration))
+            {
+                float k = Mathf.SmoothStep(0, 1, t);
+                frogGhost.SetPosition(Vector3.Lerp(start, end, k) + Vector3.up * Mathf.Sin(k * Mathf.PI) * FrogHopHeight);
+                yield return null;
+            }
+            frogGhost.SetPosition(end);
+            yield return new WaitForSeconds(0.15f);
+
+            var preyGhost = DemoGhost(prey, prey.Pos, "Skill Demo Frog Prey");
+            var preyStart = PiecePosition(prey.Pos);
+            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, pullDuration))
+            {
+                float k = 1f - (1f - t) * (1f - t);
+                preyGhost.SetPosition(Vector3.Lerp(preyStart, end, k));
+                preyGhost.Root.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Sin(t * Mathf.PI * 3f) * 12f * (1f - t));
+                yield return null;
+            }
+            preyGhost.Root.transform.localRotation = Quaternion.identity;
+            preyGhost.SetPosition(end);
+            for (float t = 0; t < 1f; t += Time.deltaTime / Mathf.Max(0.05f, shrinkDuration))
+            {
+                preyGhost.Root.transform.localScale = Vector3.one * (1f - t);
+                yield return null;
+            }
+            preyGhost.Root.SetActive(false);
+            yield return new WaitForSeconds(0.5f);
+            RemoveDemoGhosts();
+        }
+
         void RemoveDemoClone()
         {
             if (demoClone != null) demoClone.Destroy();
@@ -1737,6 +1875,7 @@ namespace SaturdayGame.Chess.View
             foreach (var fx in demoFx) if (fx != null) ViewUtil.Destroy(fx);
             demoFx.Clear();
             RemoveDemoClone();
+            RemoveDemoGhosts();
         }
 
         /// <summary>雷暴：范围里的格子闪白光，每格播一次特效。</summary>
